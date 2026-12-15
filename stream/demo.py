@@ -1,0 +1,286 @@
+"""Run a real Kafka/Flink lab and record recovery and reconciliation evidence."""
+import argparse
+import json
+import os
+import signal
+import socket
+import sqlite3
+import subprocess
+import sys
+import time
+from contextlib import closing
+from pathlib import Path
+from urllib.error import URLError
+from urllib.request import urlopen
+
+from confluent_kafka import Consumer, ConsumerGroupTopicPartitions, KafkaException, Producer, TopicPartition
+from confluent_kafka.admin import AdminClient, NewTopic
+
+from stream.replay import read_events
+from stream.store import MINUTE_MS, minute_start
+
+
+def records(run):
+    db = run / "results.sqlite"
+    if not db.is_file():
+        return 0, 0
+    try:
+        with closing(sqlite3.connect(db)) as conn:
+            return tuple(conn.execute(
+                "SELECT (SELECT COUNT(*) FROM windows), (SELECT COUNT(*) FROM late)",
+            ).fetchone())
+    except sqlite3.OperationalError:
+        return 0, 0
+
+
+def window_write_count(run, minute):
+    with closing(sqlite3.connect(run / "results.sqlite")) as connection:
+        row = connection.execute("SELECT writes FROM window_writes WHERE window_ms = ?", (minute,)).fetchone()
+        return row[0] if row else 0
+
+
+def rest(port, path):
+    with urlopen(f"http://127.0.0.1:{port}{path}", timeout=3) as response:
+        return json.load(response)
+
+
+def available_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def publish(producer, topic, rows):
+    errors = []
+    for row in rows:
+        producer.produce(
+            topic, key=row["event_id"], value=json.dumps(row, separators=(",", ":")),
+            on_delivery=lambda error, _: errors.append(str(error)) if error else None,
+        )
+        producer.poll(0)
+    if producer.flush(20) or errors:
+        raise RuntimeError(f"Kafka delivery failed: {errors[:3]}")
+
+
+def broker_offsets(admin, reader, group, topic):
+    partition = TopicPartition(topic, 0)
+    high = reader.get_watermark_offsets(partition, timeout=2)[1]
+    future = admin.list_consumer_group_offsets([ConsumerGroupTopicPartitions(group)], request_timeout=2)[group]
+    committed = next((p.offset for p in future.result().topic_partitions if p.topic == topic), 0)
+    return high, max(0, committed)
+
+
+def read_sample(port, topic, admin, reader):
+    group = f"portfolio-{topic}"
+    jobs = rest(port, "/jobs/overview")["jobs"]
+    if not jobs:
+        return None
+    job = jobs[0]
+    path = f"/jobs/{job['jid']}"
+    checkpoints = rest(port, f"{path}/checkpoints")
+    latest_restore = checkpoints["latest"].get("restored")
+    latest_complete = checkpoints["latest"].get("completed")
+    restored = checkpoints["counts"].get("restored", int(bool(latest_restore)))
+    details = rest(port, path)
+    metrics = []
+    for vertex in details["vertices"]:
+        try:
+            values = rest(port, f"{path}/vertices/{vertex['id']}/subtasks/0/metrics?get=backPressuredTimeMsPerSecond,busyTimeMsPerSecond")
+        except URLError:
+            continue
+        metrics.append({
+            "operator": vertex["name"],
+            **{row["id"]: float(row["value"]) for row in values if row["value"] != "NaN"},
+        })
+    end, offset = broker_offsets(admin, reader, group, topic)
+    return {
+        "captured_at_epoch": time.time(), "state": job["state"], "job_id": job["jid"], "kafka_end_offset": end,
+        "kafka_committed_offset": offset, "committed_lag": max(0, end - offset),
+        "checkpoints_completed": checkpoints["counts"]["completed"], "checkpoints_restored": restored,
+        "restored_checkpoint": latest_restore,
+        "latest_completed_checkpoint_id": latest_complete["id"] if latest_complete else None,
+        "operators": metrics,
+    }
+
+
+def stop(process):
+    if process.poll() is None:
+        os.killpg(process.pid, signal.SIGTERM)
+        try:
+            process.wait(15)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait(5)
+
+
+def run_experiment(args, events):
+    args.run.mkdir(parents=True, exist_ok=False)
+    topic = f"portfolio-{args.mode}-{time.time_ns()}"
+    admin = AdminClient({"bootstrap.servers": args.bootstrap})
+    admin.create_topics([NewTopic(topic, 1, 1)])[topic].result(timeout=12)
+    producer = Producer({"bootstrap.servers": args.bootstrap, "enable.idempotence": True})
+    reader = Consumer({"bootstrap.servers": args.bootstrap, "group.id": f"inspect-{topic}", "enable.auto.commit": False})
+    port = available_port()
+    recovery = args.mode == "recovery"
+    late = args.mode == "late"
+    argv = [
+        sys.executable, "-m", "stream.flink_job", "--bootstrap", args.bootstrap,
+        "--topic", topic, "--run", str(args.run), "--web-port", str(port),
+        "--python-mode", args.python_mode,
+    ]
+    if recovery:
+        argv += ["--fail-after-window-commit", "--checkpoint-interval-ms", "20000"]
+    if args.mode == "backpressure":
+        argv += ["--delay-ms", "2"]
+    samples = []
+    boundary = {}
+
+    def wait_for(process, condition, limit):
+        deadline = time.monotonic() + limit
+        while time.monotonic() < deadline:
+            if process.poll() is not None:
+                raise RuntimeError(f"Flink exited {process.returncode}. See {args.run / 'flink.log'}")
+            try:
+                sample = read_sample(port, topic, admin, reader)
+            except (OSError, URLError, KafkaException, TimeoutError):
+                sample = None
+            if sample:
+                samples.append(sample)
+                if sample["state"] == "FAILED":
+                    raise RuntimeError(f"Flink job failed. See {args.run / 'flink.log'}")
+                if condition(sample):
+                    return sample
+            time.sleep(0.6)
+        raise TimeoutError(f"Condition unmet after {limit}s. See {args.run / 'flink.log'}")
+
+    with (args.run / "flink.log").open("w") as log:
+        process = subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            wait_for(process, lambda row: row["state"] == "RUNNING" and
+                             (recovery or row["checkpoints_completed"] >= 1), 100)
+            expected_windows = len({minute_start(row["event_ms"]) for row in events})
+            end_control = {
+                "event_id": "_end", "event_ms": max(row["event_ms"] for row in events) + MINUTE_MS + 11_000,
+                "control": True,
+            }
+            print(f"Kafka topic {topic}, input {len(events)} source records, mode={args.mode}", flush=True)
+            started = time.monotonic()
+            if recovery:
+                first_minute = minute_start(events[0]["event_ms"])
+                before_close = [event for event in events if minute_start(event["event_ms"]) == first_minute]
+                remaining = [event for event in events if minute_start(event["event_ms"]) != first_minute]
+                publish(producer, topic, before_close)
+                current = wait_for(
+                    process,
+                    lambda row: row["latest_completed_checkpoint_id"] is not None
+                    and row["kafka_committed_offset"] == len(before_close),
+                    75,
+                )
+                checkpoint = current["latest_completed_checkpoint_id"]
+                close_first = {"event_id": "_close_first", "event_ms": first_minute + MINUTE_MS + 11_000, "control": True}
+                publish(producer, topic, [close_first])
+                restored = wait_for(
+                    process,
+                    lambda row: (row["restored_checkpoint"] or {}).get("id") == checkpoint
+                    and records(args.run)[0] >= 1 and window_write_count(args.run, first_minute) >= 2,
+                    55,
+                )
+                if restored["latest_completed_checkpoint_id"] != checkpoint:
+                    raise RuntimeError("A checkpoint completed between the first output commit and the replay")
+                boundary = {
+                    "checkpoint_before_close": checkpoint,
+                    "checkpoint_kafka_offset": current["kafka_committed_offset"],
+                    "window_closing_control_offset": len(before_close),
+                    "restored_checkpoint": restored["restored_checkpoint"]["id"],
+                    "window_ms": first_minute,
+                    "sink_commits_for_window": window_write_count(args.run, first_minute),
+                }
+                publish(producer, topic, [*remaining, end_control])
+                end_offset = len(events) + 2
+            else:
+                payload = events[1:] if late else events
+                if args.mode == "duplicate":
+                    payload = [events[0], *events]
+                publish(producer, topic, [*payload, end_control])
+                end_offset = len(payload) + 1
+            wait_for(
+                process, lambda row: records(args.run)[0] == expected_windows
+                and row["kafka_committed_offset"] >= end_offset, 110,
+            )
+            drain_seconds = round(time.monotonic() - started, 2)
+            if late:
+                publish(producer, topic, [events[0]])
+                wait_for(process, lambda row: records(args.run)[1] == 1
+                         and row["kafka_committed_offset"] >= end_offset + 1, 25)
+        finally:
+            (args.run / "metrics.json").write_text(json.dumps(samples, indent=2) + "\n")
+            try:
+                if samples:
+                    job_id = samples[-1]["job_id"]
+                    try:
+                        exceptions = rest(port, f"/jobs/{job_id}/exceptions")
+                    except OSError as error:
+                        exceptions = {"collection_error": str(error)}
+                    (args.run / "exceptions.json").write_text(json.dumps(exceptions, indent=2) + "\n")
+            finally:
+                try:
+                    stop(process)
+                finally:
+                    reader.close()
+    failed_at = args.run / "failure.marker"
+    restored = [row for row in samples if row["state"] == "RUNNING" and row["checkpoints_restored"]]
+    failure = json.loads(failed_at.read_text()) if failed_at.is_file() else None
+    recovery_seconds = round(restored[0]["captured_at_epoch"] - failure["failed_at_epoch"], 2) if restored and failure else None
+    report = {
+        "mode": args.mode, "topic": topic, "python_mode": args.python_mode,
+        "publish_to_checkpoint_drain_seconds": drain_seconds,
+        "peak_committed_lag": max(row["committed_lag"] for row in samples),
+        "peak_backpressure_ms_per_second": max(
+            (op.get("backPressuredTimeMsPerSecond", 0) for row in samples for op in row["operators"]), default=0,
+        ),
+        "restored_checkpoints": max(row["checkpoints_restored"] for row in samples),
+        "running_observed_seconds_after_failure": recovery_seconds,
+        "windows": records(args.run)[0], "late_events": records(args.run)[1],
+        "failure": failure, "replay_boundary": boundary or None,
+    }
+    (args.run / "experiment.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(json.dumps(report, indent=2), flush=True)
+
+
+def main():
+    from stream.reconcile import reconcile
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=["normal", "recovery", "late", "backpressure", "duplicate"])
+    parser.add_argument("--csv", type=Path, default=Path(".runtime/azure-code-prefix.csv"))
+    parser.add_argument("--count", type=int, default=6_000)
+    parser.add_argument("--run", type=Path, required=True)
+    parser.add_argument("--bootstrap", default="127.0.0.1:19092")
+    parser.add_argument("--python-mode", choices=["process", "thread"], default="thread")
+    args = parser.parse_args()
+    if args.count < 2_000:
+        parser.error("Use at least 2,000 events for the recovery and backpressure experiment")
+    events = list(read_events(args.csv, args.count))
+    if len(events) != args.count:
+        parser.error(f"Expected {args.count} events, found {len(events)}")
+    run_experiment(args, events)
+
+    before = reconcile(args.csv, args.count, args.run)
+    outcome = {"before_repair": before}
+    if args.mode == "late":
+        if before["late_events"] != 1 or len(before["differences"]) != 1:
+            raise RuntimeError(f"Expected one late event and one affected window: {before}")
+        outcome["repair"] = reconcile(args.csv, args.count, args.run, repair=True)
+        outcome["after_repair"] = reconcile(args.csv, args.count, args.run)
+        outcome["repair_repeat"] = reconcile(args.csv, args.count, args.run, repair=True)
+        passed = not outcome["after_repair"]["differences"] and outcome["repair_repeat"]["repaired_windows"] == 0
+    else:
+        passed = not before["differences"] and before["late_events"] == 0
+    (args.run / "reconciliation.json").write_text(json.dumps(outcome, indent=2) + "\n")
+    print(json.dumps(outcome, indent=2))
+    if not passed:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

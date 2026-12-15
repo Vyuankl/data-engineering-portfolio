@@ -1,0 +1,29 @@
+{
+  "mode": "recovery",
+  "topic": "portfolio-recovery-1797327520065511000",
+  "python_mode": "thread",
+  "publish_to_checkpoint_drain_seconds": 35.52,
+  "peak_committed_lag": 6961,
+  "peak_backpressure_ms_per_second": 29.0,
+  "restored_checkpoints": 1,
+  "running_observed_seconds_after_failure": 4.01,
+  "windows": 6,
+  "late_events": 0,
+  "failure": {
+    "failed_at_epoch": 1797327549.801495,
+    "committed_window": {
+      "window_ms": 1715299200000,
+      "requests": 1537,
+      "input_tokens": 3671963,
+      "output_tokens": 34817
+    }
+  },
+  "replay_boundary": {
+    "checkpoint_before_close": 1,
+    "checkpoint_kafka_offset": 1537,
+    "window_closing_control_offset": 1537,
+    "restored_checkpoint": 1,
+    "window_ms": 1715299200000,
+    "sink_commits_for_window": 2
+  }
+}

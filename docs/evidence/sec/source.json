@@ -1,0 +1,30 @@
+[
+  {
+    "quarter": "2025q1",
+    "source": "https://www.sec.gov/files/dera/data/financial-statement-data-sets/2025q1.zip",
+    "bytes": 127765057,
+    "sha256": "4386e7057cc216b6fc729d8f957998acb831d29be7b16f6d8ed0f6b1ab74eba5",
+    "matches_previous_cache": true,
+    "members": [
+      "sub.txt",
+      "pre.txt",
+      "num.txt",
+      "tag.txt",
+      "readme.htm"
+    ]
+  },
+  {
+    "quarter": "2025q2",
+    "source": "https://www.sec.gov/files/dera/data/financial-statement-data-sets/2025q2.zip",
+    "bytes": 78973768,
+    "sha256": "81bf19bdb5606d5ee0164a8de8b7e96d5546170e42e59bcbf95b652ca83ac5d7",
+    "matches_previous_cache": true,
+    "members": [
+      "sub.txt",
+      "pre.txt",
+      "num.txt",
+      "tag.txt",
+      "readme.htm"
+    ]
+  }
+]

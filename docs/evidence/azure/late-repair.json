@@ -1,0 +1,58 @@
+{
+  "before_repair": {
+    "source_requests": 8496,
+    "expected_windows": 6,
+    "differences": [
+      {
+        "window_ms": 1715299200000,
+        "expected": [
+          1537,
+          3671963,
+          34817
+        ],
+        "actual": [
+          1536,
+          3669801,
+          34812
+        ]
+      }
+    ],
+    "late_events": 1,
+    "repaired_windows": 0
+  },
+  "repair": {
+    "source_requests": 8496,
+    "expected_windows": 6,
+    "differences": [
+      {
+        "window_ms": 1715299200000,
+        "expected": [
+          1537,
+          3671963,
+          34817
+        ],
+        "actual": [
+          1536,
+          3669801,
+          34812
+        ]
+      }
+    ],
+    "late_events": 1,
+    "repaired_windows": 1
+  },
+  "after_repair": {
+    "source_requests": 8496,
+    "expected_windows": 6,
+    "differences": [],
+    "late_events": 1,
+    "repaired_windows": 0
+  },
+  "repair_repeat": {
+    "source_requests": 8496,
+    "expected_windows": 6,
+    "differences": [],
+    "late_events": 1,
+    "repaired_windows": 0
+  }
+}

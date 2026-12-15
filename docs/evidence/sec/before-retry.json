@@ -1,0 +1,52 @@
+{
+  "missing_from_incremental": 45353,
+  "extra_in_incremental": 6467,
+  "fact_count": 97073,
+  "duplicate_fact_keys": 0,
+  "completed_quarters": [
+    "2025q1"
+  ],
+  "latest_count": 49949,
+  "examples": [
+    {
+      "cik": 2098,
+      "tag": "Assets",
+      "period_end": "2024-12-31",
+      "quarters": 0,
+      "unit": "USD",
+      "distinct_values": 2,
+      "first_accepted_utc": "2025-03-07 05:55:00",
+      "last_accepted_utc": "2025-05-08 04:00:00"
+    },
+    {
+      "cik": 11544,
+      "tag": "Assets",
+      "period_end": "2024-12-31",
+      "quarters": 0,
+      "unit": "USD",
+      "distinct_values": 2,
+      "first_accepted_utc": "2025-02-25 05:19:00",
+      "last_accepted_utc": "2025-05-03 04:12:00"
+    },
+    {
+      "cik": 26058,
+      "tag": "Assets",
+      "period_end": "2024-12-31",
+      "quarters": 0,
+      "unit": "USD",
+      "distinct_values": 2,
+      "first_accepted_utc": "2025-02-27 06:25:00",
+      "last_accepted_utc": "2025-05-01 01:56:00"
+    },
+    {
+      "cik": 26058,
+      "tag": "NetIncomeLoss",
+      "period_end": "2024-12-31",
+      "quarters": 4,
+      "unit": "USD",
+      "distinct_values": 2,
+      "first_accepted_utc": "2025-02-27 06:25:00",
+      "last_accepted_utc": "2025-05-01 01:56:00"
+    }
+  ]
+}

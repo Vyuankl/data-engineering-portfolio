@@ -1,0 +1,16 @@
+{
+  "source": "https://github.com/Azure/AzurePublicDataset/releases/download/dataset-llm-2024/AzureLLMInferenceTrace_code_1week.csv",
+  "official_release_asset_id": 436400338,
+  "http_byte_range": [
+    0,
+    349999
+  ],
+  "response_sha256": "4d9305e1a03061a0c0b1e6181d77ccfd6113732431279c9e87dfd6b72fd4ab5c",
+  "csv_sha256": "60e5107dd12cc10f634a359b137ead43ed75234dcb2b3e1bbb39c0386a93a5fe",
+  "matches_previous_cache": true,
+  "complete_records": 8496,
+  "first_event_timestamp": "2024-05-10 00:00:00.009930+00:00",
+  "last_event_timestamp": "2024-05-10 00:05:48.507233+00:00",
+  "source_input_tokens": 20454938,
+  "source_output_tokens": 217837
+}

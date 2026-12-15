@@ -1,0 +1,61 @@
+{
+  "source_sha256": "60e5107dd12cc10f634a359b137ead43ed75234dcb2b3e1bbb39c0386a93a5fe",
+  "observed_cases": [
+    {
+      "run": "upstream-process-a",
+      "python_mode": "process",
+      "input_records": 8496,
+      "windows": 6,
+      "intentional_failure_count": 1,
+      "restored_checkpoints": 1,
+      "duplicate_serializer_messages": {
+        "flink.log": 0,
+        "exceptions.json": 0
+      },
+      "late_events": 0,
+      "final_window_differences": 0
+    },
+    {
+      "run": "upstream-thread-a",
+      "python_mode": "thread",
+      "input_records": 8496,
+      "windows": 6,
+      "intentional_failure_count": 1,
+      "restored_checkpoints": 1,
+      "duplicate_serializer_messages": {
+        "flink.log": 0,
+        "exceptions.json": 0
+      },
+      "late_events": 0,
+      "final_window_differences": 0
+    },
+    {
+      "run": "mixed-process-root",
+      "python_mode": "process",
+      "input_records": 8496,
+      "windows": 6,
+      "intentional_failure_count": 1,
+      "restored_checkpoints": 1,
+      "duplicate_serializer_messages": {
+        "flink.log": 1,
+        "exceptions.json": 0
+      },
+      "late_events": 1,
+      "final_window_differences": 0
+    },
+    {
+      "run": "mixed-thread-root",
+      "python_mode": "thread",
+      "input_records": 8496,
+      "windows": 6,
+      "intentional_failure_count": 1,
+      "restored_checkpoints": 1,
+      "duplicate_serializer_messages": {
+        "flink.log": 0,
+        "exceptions.json": 0
+      },
+      "late_events": 1,
+      "final_window_differences": 0
+    }
+  ]
+}

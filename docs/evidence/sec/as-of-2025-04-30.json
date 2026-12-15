@@ -1,0 +1,36 @@
+[
+  {
+    "accession": "0001641172-25-000763",
+    "cik": 1952853,
+    "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+    "period_end": "2024-12-31",
+    "quarters": 4,
+    "unit": "USD",
+    "company": "MASSIMO GROUP",
+    "form": "10-K",
+    "filing_period": "2024-12-31",
+    "filed_date": "2025-03-26",
+    "accepted_at": "2025-03-27 04:36:00",
+    "taxonomy": "us-gaap/2024",
+    "amount": "111209142.00000000",
+    "source_quarter": "2025q1",
+    "archive_sha256": "4386e7057cc216b6fc729d8f957998acb831d29be7b16f6d8ed0f6b1ab74eba5"
+  },
+  {
+    "accession": "0001641172-25-000763",
+    "cik": 1952853,
+    "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+    "period_end": "2023-12-31",
+    "quarters": 4,
+    "unit": "USD",
+    "company": "MASSIMO GROUP",
+    "form": "10-K",
+    "filing_period": "2024-12-31",
+    "filed_date": "2025-03-26",
+    "accepted_at": "2025-03-27 04:36:00",
+    "taxonomy": "us-gaap/2024",
+    "amount": "115037544.00000000",
+    "source_quarter": "2025q1",
+    "archive_sha256": "4386e7057cc216b6fc729d8f957998acb831d29be7b16f6d8ed0f6b1ab74eba5"
+  }
+]
