@@ -9,10 +9,10 @@
 
 ## 运行结果
 
-- **Azure 实时链路。** 回放 8,496 条真实请求。故障恢复时同一窗口提交两次，按窗口主键写入完整结果后保留一条正确记录。用 Spark 与原始 CSV 独立核对 6 个窗口。 [恢复记录](docs/evidence/azure/checkpoint-recovery.json)
-- **SEC 财报数仓。** 从两个季度公开归档加工 97,073 条披露事实。模拟明细提交后中断，重跑后最新表的双向对账差异归零。日期范围改写让样本的扫描行数从 97,073 降至 45,471。 [重跑后对账](docs/evidence/sec/after-retry.json) · [扫描对照](docs/evidence/sec/spark-scan.json)
+- **Azure 实时链路。** 用 8,496 条真实请求验证故障恢复。同一个窗口落库两次，最终保留一条正确记录。扩大到 20,716 条请求后，每条加入 2 毫秒处理延迟，Kafka 分区数与 Flink 并行度从 1 调到 4，单机追平耗时从 55.05 秒降至 15.94 秒，两组的 15 个窗口均通过 Spark 对账。 [恢复记录](docs/evidence/azure/checkpoint-recovery.json) · [并行度对照](docs/evidence/azure/parallelism.json)
+- **SEC 财报数仓。** 从两个季度公开归档加工 97,073 条披露事实。模拟 Q2 明细提交后中断，查询仍读取已发布的 Q1 快照。重跑发布 Q2 后，最新表与全量结果双向差异归零。日期范围改写让扫描行数从 97,073 降至 45,471。 [中断与发布](docs/evidence/sec/snapshot-publication.json) · [扫描对照](docs/evidence/sec/spark-scan.json)
 
-[数据来源、实验记录与故障复盘](docs/evidence/README.md)
+[数据来源、实验记录与故障复盘](docs/evidence/README.md) · [下载两个 SEC 季度 ZIP 和 Azure CSV 样本](https://github.com/Vyuankl/data-engineering-portfolio/releases/tag/raw-data-2026-12-15)
 
 ## 环境
 

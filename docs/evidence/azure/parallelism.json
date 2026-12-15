@@ -1,0 +1,150 @@
+{
+  "timing": "Local single runs from first publish to checkpoint-confirmed Kafka offset catch-up, including checkpoint timing.",
+  "samples": [
+    {
+      "source": {
+        "source": "https://github.com/Azure/AzurePublicDataset/releases/download/dataset-llm-2024/AzureLLMInferenceTrace_code_1week.csv",
+        "official_release_asset_id": 436400338,
+        "http_byte_range": [
+          0,
+          349999
+        ],
+        "response_sha256": "4d9305e1a03061a0c0b1e6181d77ccfd6113732431279c9e87dfd6b72fd4ab5c",
+        "csv_sha256": "60e5107dd12cc10f634a359b137ead43ed75234dcb2b3e1bbb39c0386a93a5fe",
+        "matches_previous_cache": true,
+        "complete_records": 8496,
+        "first_event_timestamp": "2024-05-10 00:00:00.009930+00:00",
+        "last_event_timestamp": "2024-05-10 00:05:48.507233+00:00",
+        "source_input_tokens": 20454938,
+        "source_output_tokens": 217837
+      },
+      "runs": [
+        {
+          "source_events": 8496,
+          "partitions": 1,
+          "flink_parallelism": 1,
+          "injected_delay_ms": 2,
+          "publish_to_checkpoint_drain_seconds": 25.21,
+          "source_events_per_drain_second": 337.0,
+          "final_partition_offsets": [
+            {
+              "partition": 0,
+              "end": 8497,
+              "committed": 8497,
+              "lag": 0
+            }
+          ],
+          "windows": 6,
+          "spark_window_differences": 0
+        },
+        {
+          "source_events": 8496,
+          "partitions": 4,
+          "flink_parallelism": 4,
+          "injected_delay_ms": 2,
+          "publish_to_checkpoint_drain_seconds": 10.64,
+          "source_events_per_drain_second": 798.6,
+          "final_partition_offsets": [
+            {
+              "partition": 0,
+              "end": 2124,
+              "committed": 2124,
+              "lag": 0
+            },
+            {
+              "partition": 1,
+              "end": 2125,
+              "committed": 2125,
+              "lag": 0
+            },
+            {
+              "partition": 2,
+              "end": 2124,
+              "committed": 2124,
+              "lag": 0
+            },
+            {
+              "partition": 3,
+              "end": 2127,
+              "committed": 2127,
+              "lag": 0
+            }
+          ],
+          "windows": 6,
+          "spark_window_differences": 0
+        }
+      ]
+    },
+    {
+      "source": {
+        "official_release_asset_id": 436400338,
+        "http_response_range": [
+          0,
+          4194303
+        ],
+        "csv_byte_range": [
+          0,
+          853306
+        ],
+        "csv_sha256": "711d7df3fd54f7143bf8a588c7e4d1369378c17a5c6a6d9388aa594dded6766b",
+        "complete_rows": 20716
+      },
+      "runs": [
+        {
+          "source_events": 20716,
+          "partitions": 1,
+          "flink_parallelism": 1,
+          "injected_delay_ms": 2.0,
+          "publish_to_checkpoint_drain_seconds": 55.05,
+          "source_events_per_drain_second": 376.3,
+          "final_partition_offsets": [
+            {
+              "partition": 0,
+              "end": 20717,
+              "committed": 20717,
+              "lag": 0
+            }
+          ],
+          "windows": 15,
+          "spark_window_differences": 0
+        },
+        {
+          "source_events": 20716,
+          "partitions": 4,
+          "flink_parallelism": 4,
+          "injected_delay_ms": 2.0,
+          "publish_to_checkpoint_drain_seconds": 15.94,
+          "source_events_per_drain_second": 1299.8,
+          "final_partition_offsets": [
+            {
+              "partition": 0,
+              "end": 5179,
+              "committed": 5179,
+              "lag": 0
+            },
+            {
+              "partition": 1,
+              "end": 5180,
+              "committed": 5180,
+              "lag": 0
+            },
+            {
+              "partition": 2,
+              "end": 5180,
+              "committed": 5180,
+              "lag": 0
+            },
+            {
+              "partition": 3,
+              "end": 5181,
+              "committed": 5181,
+              "lag": 0
+            }
+          ],
+          "windows": 15,
+          "spark_window_differences": 0
+        }
+      ]
+    }
+  ]
+}

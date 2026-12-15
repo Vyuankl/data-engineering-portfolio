@@ -1,0 +1,64 @@
+{
+  "before_interruption": {
+    "publish_version": 1,
+    "fact_snapshot_id": 1993780182695089529,
+    "latest_snapshot_id": 5203282924276080009,
+    "fact_count": 50723,
+    "latest_count": 49949,
+    "completed_quarters": [
+      "2025q1"
+    ]
+  },
+  "during_interruption": {
+    "publish_version": 1,
+    "fact_snapshot_id": 1993780182695089529,
+    "latest_snapshot_id": 5203282924276080009,
+    "fact_count": 50723,
+    "latest_count": 49949,
+    "completed_quarters": [
+      "2025q1"
+    ]
+  },
+  "after_retry": {
+    "publish_version": 2,
+    "fact_snapshot_id": 7415367410533594948,
+    "latest_snapshot_id": 871834745796099222,
+    "fact_count": 97073,
+    "latest_count": 88835,
+    "completed_quarters": [
+      "2025q1",
+      "2025q2"
+    ]
+  },
+  "as_of_2025_05_31_before_and_during_are_identical": true,
+  "massimo_group_2024_revenue_usd": {
+    "before": {
+      "accession": "0001641172-25-000763",
+      "amount": "111209142.00000000"
+    },
+    "during": {
+      "accession": "0001641172-25-000763",
+      "amount": "111209142.00000000"
+    },
+    "after": {
+      "accession": "0001641172-25-011711",
+      "amount": "109325742.00000000"
+    }
+  },
+  "physical_verification": {
+    "during_interruption": {
+      "missing_from_incremental": 45353,
+      "extra_in_incremental": 6467,
+      "duplicate_fact_keys": 0
+    },
+    "after_retry": {
+      "missing_from_incremental": 0,
+      "extra_in_incremental": 0,
+      "duplicate_fact_keys": 0
+    }
+  },
+  "retry_statuses": [
+    "ingested",
+    "already_ingested"
+  ]
+}

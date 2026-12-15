@@ -15,7 +15,7 @@ flowchart LR
 
 ## 复现
 
-从项目根目录运行。用自己的姓名和邮箱替换 `SEC_USER_AGENT`。本机已有缓存时直接复用。
+从项目根目录运行。可先下载两个季度 ZIP，原样放进 `.runtime/`。用自己的姓名和邮箱替换 `SEC_USER_AGENT`，供缺少本地归档时向 SEC 请求下载。 [原始数据](https://github.com/Vyuankl/data-engineering-portfolio/releases/tag/raw-data-2026-12-15)
 
 ```bash
 export SEC_USER_AGENT='Your Name your@email.example'
@@ -23,6 +23,7 @@ export SEC_USER_AGENT='Your Name your@email.example'
 .venv/bin/python -m warehouse.source 2025q2 --user-agent "$SEC_USER_AGENT"
 .venv/bin/python -m warehouse.lakehouse ingest run/sec/staging/2025q1-* run/sec/staging/2025q2-*
 .venv/bin/python -m warehouse.lakehouse verify
+.venv/bin/python -m warehouse.lakehouse published
 .venv/bin/python -m warehouse.benchmark
 for day in 2025-04-30 2025-05-31; do
   .venv/bin/python -m warehouse.lakehouse as-of --date "$day" --cik 1952853 \
@@ -36,7 +37,7 @@ done
 
 - **两类时间。** `period_end` 是数字所属财务期间，`accepted_at` 是 SEC 接收披露的时间，`completed_at` 是入库批次完成时间。时点查询先以纽约日期截止时间筛选披露，再按披露时间和申报编号选版本。
 - **事实粒度。** 保留 USD、合并主体和六种指标。业务键包含公司 CIK、标签、期间、期间跨越季度数和单位。再加申报编号后才是披露事实的键。对两条同键记录的金额冲突直接中止。
-- **回补与幂等。** 无论哪个季度先到，都从明细取该批业务键的所有披露并重算最新值。批次成功后写入台账。如果最新表写入前中断，下次执行按申报键重试 MERGE，最后重新计算受影响的键。CLI 对同一仓库使用文件锁串行化。不同 Iceberg 表分别提交。
+- **回补与幂等。** 无论哪个季度先到，都从明细取该批业务键的所有披露并重算最新值。批次成功后把明细表和最新表的两个快照 ID 一起写入台账。`as-of` 和 `published` 按台账读取已发布版本。故障后按申报键重试 MERGE，再重算受影响的键。CLI 用本地仓库文件锁串行化操作，读表时要求台账引用的 Iceberg 快照仍然保留。直接查询表的当前快照可以看到尚未发布的写入。
 - **对账。** 双向 EXCEPT ALL 检查缺行、多行和字段值差异。Spark 事件日志在 `run/sec/spark-events/`，可用 Spark History Server 查看执行计划、扫描和任务指标。
 
 ## 实测
@@ -45,7 +46,7 @@ done
 
 MASSIMO GROUP 的 2024 年收入在 4 月 30 日时点返回 111,209,142 美元。SEC 在 5 月 20 日接收 10-K/A 后，5 月 31 日时点查询返回 109,325,742 美元。两条结果分别保留原 10-K 和修订版的申报编号。 [原申报](https://www.sec.gov/Archives/edgar/data/1952853/000164117225000763/0001641172-25-000763-index.htm) · [修订申报](https://www.sec.gov/Archives/edgar/data/1952853/000164117225011711/0001641172-25-011711-index.htm)
 
-验收输出在 `run/sec/ingest.jsonl`、`run/sec/verify.json` 和 `run/sec/massimo-*.json`。
+CLI 将导入、核验和时点查询结果打印为 JSON，可重定向到文件保留输出。
 
 Airflow 通过 `dags test` 跑完 2025Q2 指定季度回补。两个任务成功，导入步骤识别出已有批次。
 
@@ -56,4 +57,4 @@ Airflow 通过 `dags test` 跑完 2025Q2 指定季度回补。两个任务成功
 
 ## 明细提交后中断重跑
 
-在个人实验的新仓库里，先正常导入 Q1，再以 `ingest --interrupt-after-facts` 导入 Q2。故障点放在 Iceberg 披露明细提交之后、最新表与批次台账更新之前。此时 `verify` 输出最新表双向差异、明细键重复数与完成批次，并以非零退出码标记差异。正常重跑 Q2 会补齐最新表和台账。 [中断实测和复跑命令](../docs/evidence/README.md#sec-财报时点数仓)
+在新仓库先正常导入 Q1，再以 `ingest --interrupt-after-facts` 导入 Q2。`verify` 会报告物理表对账差异，`published` 与 `as-of` 继续读取 Q1。重跑 Q2 后，两张表的快照作为同一版本发布。旧台账自动添加可空发布字段。首次发布前，明细按已完成季度过滤，最新结果由过滤后的明细计算。 [中断实测和复跑命令](../docs/evidence/README.md#sec-财报时点数仓)

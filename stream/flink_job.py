@@ -110,8 +110,10 @@ def main():
     p.add_argument("--checkpoint-interval-ms", type=int, default=1000)
     p.add_argument("--python-mode", choices=["process", "thread"], default="thread")
     p.add_argument("--watermark-seconds", type=int, default=10)
+    p.add_argument("--parallelism", type=int, default=1)
     args = p.parse_args()
-    if not args.jar.is_file() or args.delay_ms < 0 or args.checkpoint_interval_ms < 1 or args.watermark_seconds < 0:
+    if (not args.jar.is_file() or args.delay_ms < 0 or args.checkpoint_interval_ms < 1
+            or args.watermark_seconds < 0 or args.parallelism < 1):
         p.error("Provide an existing Kafka connector jar and nonnegative experiment settings")
     args.run.mkdir(parents=True, exist_ok=True)
 
@@ -140,7 +142,7 @@ def main():
         conf.set_string(key, value)
     conf.set_string("python.executable", os.sys.executable)
     env = StreamExecutionEnvironment.get_execution_environment(conf)
-    env.set_parallelism(1)
+    env.set_parallelism(args.parallelism)
     env.enable_checkpointing(args.checkpoint_interval_ms)
     env.get_config().set_auto_watermark_interval(200)
     env.add_jars(args.jar.resolve().as_uri())

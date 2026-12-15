@@ -24,14 +24,16 @@ bash scripts/kafka.sh
 另开终端运行。每次实验使用新的结果目录和 Kafka topic。
 
 ```bash
-bash scripts/azure-sample.sh
+test -s .runtime/azure-code-prefix.csv || bash scripts/azure-sample.sh
 stamp="$(date +%Y%m%d-%H%M%S)"
 for scenario in normal recovery late duplicate backpressure; do
   .venv/bin/python -m stream.demo "$scenario" --count 8496 --run "run/stream/$scenario-$stamp"
 done
 ```
 
-五个场景复用同一批 Azure 历史请求，同一项目内的 Kafka topic 和结果目录按运行区分。控制事件只推进 Watermark，用于关闭指定窗口。恢复场景在首个窗口落库后主动抛错，验证 SQLite 写入和 Flink Checkpoint 之间的重放边界。
+也可以从 Release 下载 `azure-code-prefix.csv` 并放进 `.runtime/`，文件包含 8,496 条完整记录。 [原始数据](https://github.com/Vyuankl/data-engineering-portfolio/releases/tag/raw-data-2026-12-15)
+
+五个场景复用同一批 Azure 历史请求，Kafka topic 和结果目录按运行区分。控制事件推进 Watermark，用于关闭指定窗口。恢复场景在首个窗口落库后主动抛错，验证 SQLite 提交与 Flink Checkpoint 之间的重放边界。
 
 ## 可以讲深入的设计
 
@@ -42,6 +44,18 @@ done
 - **数据边界。** Azure 提供请求时间和输入、输出 Token 数。实验量化本地管道的恢复与正确性，Token 统计用于描述推理负载。SQLite 仅用于单机可重复演示。
 
 验收输出在各实验目录的 `experiment.json`、`metrics.json` 和 `reconciliation.json`。
+
+### 对照 Kafka 分区数与 Flink 并行度
+
+```bash
+stamp="$(date +%Y%m%d-%H%M%S)"
+for partitions in 1 4; do
+  .venv/bin/python -m stream.demo backpressure --count 8496 --delay-ms 2 \
+    --partitions "$partitions" --run "run/stream/parallel-$partitions-$stamp"
+done
+```
+
+每个分区都收到关窗控制消息。耗时从开始发布到所有分区的提交位点追平，包含 Checkpoint 提交时间。8,496 条样本的 1 路与 4 路实测分别耗时 25.21 秒和 10.64 秒。取同一官方 CSV 的前 20,716 条完整记录再跑一组，分别耗时 55.05 秒和 15.94 秒。所有窗口均与 Spark 一致。故障恢复和迟到实验用单分区固定消息顺序。 [取数范围、校验和及各分区位点](../docs/evidence/azure/parallelism.json)
 
 ## 实验验收
 

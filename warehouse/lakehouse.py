@@ -15,6 +15,7 @@ from warehouse.source import utc_cutoff
 FACT = "sec.financial.facts"
 LATEST = "sec.financial.latest"
 BATCHES = "sec.financial.batches"
+PUBLICATION_COLUMNS = ("publish_version", "fact_snapshot_id", "latest_snapshot_id")
 KEY = ["cik", "tag", "period_end", "quarters", "unit"]
 RAW_KEY = ["accession", *KEY]
 FIELDS = [
@@ -68,7 +69,11 @@ def initialize(spark):
     spark.sql(f"CREATE TABLE IF NOT EXISTS {LATEST} ({SCHEMA}) USING iceberg PARTITIONED BY (years(period_end))")
     spark.sql(f"""CREATE TABLE IF NOT EXISTS {BATCHES}
         (quarter STRING, archive_sha256 STRING, source_url STRING,
-         accepted_facts LONG, updated_keys LONG, completed_at TIMESTAMP) USING iceberg""")
+         accepted_facts LONG, updated_keys LONG, completed_at TIMESTAMP,
+         publish_version LONG, fact_snapshot_id LONG, latest_snapshot_id LONG) USING iceberg""")
+    missing = [f"{name} LONG" for name in PUBLICATION_COLUMNS if name not in spark.table(BATCHES).columns]
+    if missing:
+        spark.sql(f"ALTER TABLE {BATCHES} ADD COLUMNS ({', '.join(missing)})")
     spark.sql(f"""CREATE TABLE IF NOT EXISTS sec.financial.submissions
         (accession STRING, cik LONG, company STRING, form STRING, filing_period DATE,
          filed_date DATE, accepted_at TIMESTAMP, source_quarter STRING, archive_sha256 STRING)
@@ -121,18 +126,52 @@ class InterruptedAfterFacts(RuntimeError):
     """Intentional interruption for the local recovery experiment."""
 
 
+def snapshot_id(spark, table):
+    refs = spark.table(f"{table}.refs").where("name = 'main'").select("snapshot_id").take(1)
+    return refs[0].snapshot_id if refs else None
+
+
+def published_tables(spark):
+    batches = spark.table(BATCHES)
+    publication = batches.where("publish_version IS NOT NULL").orderBy(
+        batches.publish_version.desc(),
+    ).select(*PUBLICATION_COLUMNS).take(1)
+    if not publication:
+        # Legacy ledgers record completed quarters but no snapshot IDs.
+        facts = spark.table(FACT).join(
+            batches.selectExpr("quarter AS source_quarter"), "source_quarter", "left_semi",
+        )
+        return facts, latest_rows(facts), dict.fromkeys(PUBLICATION_COLUMNS)
+
+    info = publication[0].asDict()
+
+    def read_snapshot(table, snapshot):
+        if snapshot is None:
+            return spark.table(table).limit(0)
+        return spark.read.option("snapshot-id", str(snapshot)).table(table)
+
+    return read_snapshot(FACT, info["fact_snapshot_id"]), read_snapshot(LATEST, info["latest_snapshot_id"]), info
+
+
 def ingest(spark, batch, interrupt_after_facts=False):
     from pyspark.sql import functions as F
 
     manifest = json.loads((batch / "manifest.json").read_text())
     quarter = manifest["quarter"]
     digest = manifest["archive_sha256"]
-    existing = spark.table(BATCHES).where(F.col("quarter") == quarter).collect()
+    batches = spark.table(BATCHES)
+    existing = batches.where(F.col("quarter") == quarter).collect()
     if existing:
         if any(row.archive_sha256 != digest for row in existing):
             raise ValueError(f"SEC archive changed for {quarter}. Rebuild a separate warehouse to preserve both editions.")
         return {"quarter": quarter, "status": "already_ingested"}
 
+    pending = spark.table(FACT).select("source_quarter").distinct().where(
+        F.col("source_quarter") != quarter,
+    ).join(batches.selectExpr("quarter AS source_quarter"), "source_quarter", "left_anti").take(1)
+    if pending:
+        raise ValueError(f"Retry the incomplete quarter {pending[0].source_quarter} before ingesting {quarter}")
+    version = (batches.agg(F.max("publish_version")).first()[0] or 0) + 1
     started = time.monotonic()
     submissions, facts = read_batch(spark, batch, manifest)
     facts.persist()
@@ -160,9 +199,12 @@ def ingest(spark, batch, interrupt_after_facts=False):
             merge(spark, LATEST, latest_rows(candidates), KEY, update=True)
             count = facts.count()
             keys = affected_keys.count()
+            fact_snapshot = snapshot_id(spark, FACT)
+            latest_snapshot = snapshot_id(spark, LATEST)
             spark.createDataFrame(
-                [(quarter, digest, manifest["url"], count, keys)],
-                "quarter string, archive_sha256 string, source_url string, accepted_facts long, updated_keys long",
+                [(quarter, digest, manifest["url"], count, keys, version, fact_snapshot, latest_snapshot)],
+                "quarter string, archive_sha256 string, source_url string, accepted_facts long, updated_keys long, "
+                "publish_version long, fact_snapshot_id long, latest_snapshot_id long",
             ).withColumn("completed_at", F.current_timestamp()).writeTo(BATCHES).append()
         finally:
             affected_keys.unpersist()
@@ -178,7 +220,8 @@ def as_of(spark, day, cik, tag):
     from pyspark.sql import functions as F
 
     cutoff = utc_cutoff(day).replace(tzinfo=ZoneInfo("America/New_York")).astimezone(timezone.utc)
-    facts = spark.table(FACT).where(
+    published_facts, _, _ = published_tables(spark)
+    facts = published_facts.where(
         (F.col("accepted_at") < F.lit(cutoff)) & (F.col("cik") == cik) & (F.col("tag") == tag),
     )
     return latest_rows(facts).orderBy(F.desc("period_end"), "quarters")
@@ -228,6 +271,7 @@ def main():
     query.add_argument("--tag", required=True)
     query.add_argument("--limit", type=int, default=12)
     commands.add_parser("verify")
+    commands.add_parser("published", help="Inspect the reader-visible fact and latest snapshots")
     args = parser.parse_args()
     if not args.jar.is_file():
         parser.error(f"Iceberg runtime missing: {args.jar}. Run scripts/bootstrap.sh.")
@@ -250,6 +294,12 @@ def main():
                     [row.asDict() for row in as_of(spark, args.date, args.cik, args.tag).limit(args.limit).collect()],
                     default=str, ensure_ascii=False, indent=2,
                 ))
+            elif args.command == "published":
+                facts, latest, publication = published_tables(spark)
+                print(json.dumps({
+                    **publication, "fact_count": facts.count(), "latest_count": latest.count(),
+                    "completed_quarters": [r.quarter for r in spark.table(BATCHES).select("quarter").orderBy("quarter").collect()],
+                }, indent=2))
             else:
                 report = compare(spark)
                 print(json.dumps(report, default=str, ensure_ascii=False, indent=2))

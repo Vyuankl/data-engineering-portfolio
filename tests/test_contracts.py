@@ -1,6 +1,9 @@
 import unittest
 from datetime import datetime, timezone
+from types import SimpleNamespace
+from unittest.mock import Mock
 
+from stream.demo import broker_offsets, publish_end
 from stream.replay import parse_record
 from warehouse.source import quarter_url, utc_cutoff
 
@@ -20,3 +23,24 @@ class Contracts(unittest.TestCase):
         with self.assertRaises(ValueError):
             quarter_url("2025q5")
         self.assertEqual(utc_cutoff("2025-05-31"), datetime(2025, 6, 1, tzinfo=timezone.utc))
+
+    def test_kafka_lag_counts_every_partition_and_uncommitted_offsets(self):
+        admin = Mock()
+        reader = Mock()
+        reader.get_watermark_offsets.side_effect = [(0, 10), (0, 20), (0, 30)]
+        offsets = [SimpleNamespace(topic="trace", partition=2, offset=27),
+                   SimpleNamespace(topic="trace", partition=0, offset=10),
+                   SimpleNamespace(topic="trace", partition=1, offset=-1001)]
+        admin.list_consumer_group_offsets.return_value = {
+            "lab": Mock(**{"result.return_value.topic_partitions": offsets}),
+        }
+        self.assertEqual(broker_offsets(admin, reader, "lab", "trace", 3), (60, 37, [
+            {"partition": 0, "end": 10, "committed": 10, "lag": 0},
+            {"partition": 1, "end": 20, "committed": 0, "lag": 20},
+            {"partition": 2, "end": 30, "committed": 27, "lag": 3},
+        ]))
+
+    def test_end_marker_reaches_each_partition(self):
+        producer = Mock(**{"flush.return_value": 0})
+        publish_end(producer, "trace", {"event_id": "_end", "control": True}, 3)
+        self.assertEqual([call.kwargs["partition"] for call in producer.produce.call_args_list], [0, 1, 2])
