@@ -10,6 +10,7 @@ import secrets
 import socket
 import subprocess
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -29,6 +30,16 @@ SOURCES = {
 
 
 def experiment(archive, jdbc, folder):
+    previous = time.monotonic()
+    durations = {}
+
+    def mark(stage):
+        nonlocal previous
+        now = time.monotonic()
+        durations[stage] = round(now - previous, 3)
+        previous = now
+        print(f'{stage}: {durations[stage]} seconds', flush=True)
+
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
         port = str(listener.getsockname()[1])
@@ -55,7 +66,8 @@ def experiment(archive, jdbc, folder):
     run('pg_ctl', '-D', cluster, '-o', f"-h 127.0.0.1 -p {port} -c unix_socket_directories=''",
         '-l', folder / 'log', '-w', 'start')
     try:
-        report = {'postgres': sql('SHOW server_version'), 'sources': {}}
+        report = {'postgres': sql('SHOW server_version'), 'sources': {}, 'stage_seconds': durations}
+        mark('setup')
         run('psql', '-Xq', '-v', 'ON_ERROR_STOP=1', '-f', 'schema.sql')
         with zipfile.ZipFile(archive) as source:
             for table, (filename, header) in SOURCES.items():
@@ -68,6 +80,7 @@ def experiment(archive, jdbc, folder):
                 sql(f'COPY {table} FROM STDIN WITH (FORMAT csv, HEADER true)', data)
                 report['sources'][filename] = {'sha256': hashlib.sha256(data).hexdigest(),
                                               'rows': int(sql(f'SELECT count(*) FROM {table}'))}
+        mark('import')
         run('psql', '-Xq', '-v', 'ON_ERROR_STOP=1', '-f', 'reconcile.sql')
         report['orders'] = json.loads(sql('''
             SELECT json_object_agg(issue,num) FROM (SELECT issue,count(*) num FROM recon GROUP BY issue) totals
@@ -90,6 +103,7 @@ def experiment(archive, jdbc, folder):
         for key, value in expected.items():
             if report[key] != value:
                 raise RuntimeError(f'SQL/reference mismatch: {key}: {report[key]} != {value}')
+        mark('reconcile_and_compare')
         report['injection'] = replay('inject')
         if sql('SELECT cursor_id,(SELECT count(*) FROM wallets),(SELECT count(*) FROM journal) FROM progress') != '5000|5000|10000':
             raise RuntimeError('partial commit after injected failure')
@@ -97,12 +111,16 @@ def experiment(archive, jdbc, folder):
         report['second_replay'] = replay('resume')
         if not report['second_replay'].endswith('committed=0'):
             raise RuntimeError('second run not a no-op')
+        mark('replay_and_restart')
         report['simulated_race'] = replay('race').splitlines()
+        mark('concurrency')
+        sql('ANALYZE wallets; ANALYZE transfers; ANALYZE journal')
         run('psql', '-Xq', '-f', 'check.sql')
         report['simulated_bank'] = {day: json.loads(sql(
             f"SELECT json_object_agg(name,state) FROM bank_status(date '{day}')"))
             for day in ('2026-01-02', '2026-01-03')}
         report['unbalanced'] = int(sql('SELECT count(*) FROM (SELECT event_id FROM journal GROUP BY event_id HAVING sum(delta)<>0) bad'))
+        mark('ledger_checks')
         return report
     finally:
         run('pg_ctl', '-D', cluster, '-m', 'fast', '-w', 'stop')

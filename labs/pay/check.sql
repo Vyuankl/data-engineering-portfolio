@@ -10,8 +10,13 @@ BEGIN
     IF EXISTS (SELECT FROM journal GROUP BY event_id HAVING count(*) <> 2 OR sum(delta) <> 0) OR
        EXISTS (SELECT FROM transfers t LEFT JOIN journal j ON t.id=j.event_id AND j.account='merchant'
                WHERE j.delta IS DISTINCT FROM CASE WHEN t.kind='capture' THEN t.amount ELSE -t.amount END) OR
-       EXISTS (SELECT FROM wallets w WHERE refunded > captured OR captured - refunded <>
-               (SELECT sum(delta) FROM journal j JOIN transfers t ON t.id=j.event_id WHERE t.wallet=w.id AND j.account='merchant')) THEN
+       EXISTS (
+           SELECT FROM wallets w LEFT JOIN (
+               SELECT t.wallet, sum(j.delta) AS net FROM transfers t
+               JOIN journal j ON t.id=j.event_id WHERE j.account='merchant' GROUP BY t.wallet
+           ) balances ON balances.wallet=w.id
+           WHERE w.refunded>w.captured OR w.captured-w.refunded IS DISTINCT FROM balances.net
+       ) THEN
         RAISE EXCEPTION 'invalid journal';
     END IF;
     IF (SELECT count(*) FROM transfers WHERE wallet='race') <> 3 OR
