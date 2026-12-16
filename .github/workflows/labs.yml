@@ -28,9 +28,23 @@ jobs:
           curl -fsSL --retry 3 https://www.kaggle.com/api/v1/datasets/download/olistbr/brazilian-ecommerce -o /tmp/olist.zip
           python3 labs/pay/reference.py /tmp/olist.zip --output /tmp/reference.json
           diff labs/pay/reference.json /tmp/reference.json
-          python3 labs/pay/run.py /tmp/olist.zip --output /tmp/replay.json
+          python3 labs/pay/run.py /tmp/olist.zip --compare-spring --output /tmp/replay.json
+          jq '{same_ledger,jdbc:.jdbc.stage_seconds,spring:.spring.stage_seconds,history:.spring.executions,digest:.spring.ledger_sha256}' /tmp/replay.json | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY"
+  cohorts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Game cohorts
         run: |
           curl -fsSL --retry 3 'https://cdn.jsdelivr.net/gh/nitishsahay023/CookieCats_ABTesting_DataCamp_Project@master/cookie_cats.csv' -o /tmp/players.csv
           python3 labs/game/retention.py /tmp/players.csv --output /tmp/game.json
           diff <(jq 'del(.bitmap_build_ms,.query_ms,.median_ms)' labs/game/run.json) <(jq 'del(.bitmap_build_ms,.query_ms,.median_ms)' /tmp/game.json)
+      - name: Doris bitmap replay and concurrent reads
+        run: |
+          python3 -m venv /tmp/doris-env
+          /tmp/doris-env/bin/pip install PyMySQL==1.1.2
+          /tmp/doris-env/bin/python labs/game/doris_lab.py /tmp/players.csv --output /tmp/doris.json
+          jq . /tmp/doris.json | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY"
