@@ -16,6 +16,24 @@ python3 labs/pay/run.py /tmp/olist.zip --output /tmp/replay.json
 
 前两项核算只需 Python 3.10+。如下载返回网页，手动下载原始 ZIP 后传入路径。最后一步需 Java/Javac 17+、JDBC 驱动（可指定 `--jdbc`）和 PATH 中的 `initdb`、`pg_ctl`、`psql`。以系统可识别的非 root 账户运行。启动独立临时 PostgreSQL，仅监听本机随机端口，不读取既有 PG 连接配置；完成后停止并清理实例。
 
+## 原生 JDBC 与 Spring Batch 5.2.4 对照
+
+```bash
+python3 labs/pay/run.py /tmp/olist.zip --compare-spring --output /tmp/comparison.json
+```
+
+前置条件同上，另需 Maven 下载 [pom.xml](pom.xml) 的依赖。保留不加参数的原生模式。对照模式顺序创建两个独立临时库，分别导入同一份快照、执行同一段 `Replay.chunk` 入账 SQL。Spring 使用 `TaskletStep`，一次事务最多写 5,000 笔，不是逐行 `ItemReader` 模式。共用 `DataSourceTransactionManager` 和事务连接，进度表、钱包、分录和 Step 的 `ExecutionContext` 在同一事务推进，每次都核对两套游标。
+
+| 边界 | JDBC | Spring Batch |
+| --- | --- | --- |
+| 第二批提交前异常 | 回滚到 5,000 | 同样回滚，任务标为 FAILED，保留上一批的上下文 |
+| 第二批提交后退出 | 再读业务游标 | `afterCommit` 退出，框架仍认为在运行。先验证同快照启动被拒绝，再处理孤立的执行记录 |
+| 已完成后重试 | 允许启动，0 块 | 相同支付文件哈希标识同一实例，拒绝再次执行 |
+
+只有父进程确认受控子进程退出码 73，且独立查询核对 10,000 笔边界、唯一运行中执行、对应 Step 和保存的游标，才通过 `JobRepository` 将该执行标为失败并重启。此路径只适用于脚本独占的临时库，不可以据此批量改写生产作业状态。恢复后检查三次执行的写入数：5,000、5,000、93,877。
+
+退款竞争前，将交易键、钱包、金额、类型、账户和有符号分录按固定顺序导出，在内存中计算 SHA-256。`same_ledger` 要求两边源文件指纹、恢复边界和账本摘要相同，两边还必须各自通过原有 SQL 守恒与并发测试。`stage_seconds.recovery` 含启动 JVM 和边界检查，探测与处理遗留状态另计。顺序运行有缓存和环境差异，不作为框架排名。
+
 ## 先解决粒度
 
 支付键为 `(order_id, payment_sequential)`，商品键为 `(order_id, order_item_id)`。分期数不乘支付额，商品应计为价格加运费。两侧各自汇总再全外连接，订单状态仅作为维度。金额先核对精度，再转整数分。零元支付保留参与核对，不生成零额分录。

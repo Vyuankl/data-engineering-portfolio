@@ -8,6 +8,16 @@ from reference import compute, cents
 
 
 class PaymentTest(unittest.TestCase):
+    def test_same_boundaries_do_not_prove_ledger_equivalence(self):
+        state = dict(cursor=103877, wallets=103877, transfers=103877, legs=207754)
+        report = dict(after_restart=state, ledger_sha256='a' * 64, sources={'payments': 'fixed'},
+                      stage_seconds={'recovery': 2.5})
+        other = {**report, 'stage_seconds': {'recovery': 7.3}}
+        run.compare(report, other)
+        for change in (dict(ledger_sha256='f' * 64), dict(sources={}), dict(after_restart={})):
+            with self.assertRaisesRegex(RuntimeError, 'mismatch'):
+                run.compare(report, {**other, **change})
+
     def test_signed_gaps_do_not_cancel(self):
         report = reference.gap_profile([1, -1, 2, -100, 101, -101])
         self.assertEqual(report['bands']['one_cent'], dict(orders=2, above=1, below=1, abs_cents=2, net_cents=0))

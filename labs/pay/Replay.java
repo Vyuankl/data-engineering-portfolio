@@ -13,7 +13,7 @@ public final class Replay {
                 + "/postgres?connectTimeout=5&socketTimeout=60", "lab", System.getenv("PGPASSWORD"));
     }
 
-    private static long cursor(Connection connection) throws SQLException {
+    static long cursor(Connection connection) throws SQLException {
         try (var query = connection.createStatement();
              var row = query.executeQuery("SELECT cursor_id FROM progress WHERE job='capture' FOR UPDATE")) {
             row.next();
@@ -21,7 +21,7 @@ public final class Replay {
         }
     }
 
-    private static int chunk(Connection connection, long start, boolean inject) throws SQLException {
+    static int chunk(Connection connection, long start, boolean inject) throws SQLException {
         try (var insert = connection.prepareStatement("""
                 WITH slice AS (
                     SELECT * FROM work WHERE pos > ? ORDER BY pos LIMIT 5000

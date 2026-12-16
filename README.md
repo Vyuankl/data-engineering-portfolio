@@ -4,8 +4,8 @@
 
 | 项目 | 实现 | 可验证的业务问题 |
 | --- | --- | --- |
-| [关卡实验与留存分母审计](labs/game/README.md) | Python 位图、SQLite、A/B 实验 | 只看重度玩家，会把第七天留存差距放大多少？ |
-| [分笔支付与结算差异重放](labs/pay/README.md) | Java 17、JDBC、PostgreSQL、Python | 如何区分明细关联放大、真实数据差异和跨日到账？ |
+| [关卡实验与留存分母审计](labs/game/README.md) | Apache Doris、Bitmap、Python、SQLite | 只看重度玩家会放大多少差距？重放聚合能否保持口径？ |
+| [分笔支付与结算差异重放](labs/pay/README.md) | Java 17、Spring Batch、JDBC、PostgreSQL | 如何识别关联放大？提交后进程退出，恢复是否会重复入账？ |
 | [LLM 推理流量回放与故障恢复](stream/README.md) | Python、Kafka、PyFlink、Spark、SQLite | 实时窗口能否处理重复和迟到，故障恢复后怎样证明结果正确 |
 | [SEC 财报时点数仓](warehouse/README.md) | Python、PySpark、Iceberg、Airflow | 同一个财务事实在披露修订前后分别是什么值，历史回补能否重复运行 |
 

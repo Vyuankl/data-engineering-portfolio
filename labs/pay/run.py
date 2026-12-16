@@ -35,7 +35,13 @@ def verify_boundary(position, state):
         raise RuntimeError(f'wrong commit boundary: {state} != {expected}')
 
 
-def experiment(archive, jdbc, folder):
+def compare(native, batch):
+    for key in ('sources', 'after_restart', 'ledger_sha256'):
+        if native[key] != batch[key]:
+            raise RuntimeError(f'JDBC/Spring Batch mismatch: {key}')
+
+
+def experiment(archive, jdbc, folder, spring=False):
     previous = time.monotonic()
     durations = {}
 
@@ -60,9 +66,10 @@ def experiment(archive, jdbc, folder):
     def sql(statement, data=None):
         return run('psql', '-XqAt', '-v', 'ON_ERROR_STOP=1', '-c', statement, data=data)
 
-    def replay(mode):
+    def replay(mode, *arguments):
+        main = 'BatchReplay' if spring and mode != 'race' else 'Replay'
         try:
-            return run('java', '-cp', os.pathsep.join([str(folder), str(jdbc)]), 'Replay', mode)
+            return run('java', '-cp', classpath, main, mode, *arguments)
         except subprocess.CalledProcessError as failure:
             if mode != 'halt-after-commit' or failure.returncode != 73:
                 raise
@@ -74,7 +81,14 @@ def experiment(archive, jdbc, folder):
         verify_boundary(position, state)
         return dict(zip(('cursor', 'wallets', 'transfers', 'legs'), map(int, state.split('|'))))
 
-    run('javac', '--release', '17', '-d', folder, 'Replay.java')
+    classpath = os.pathsep.join([str(folder), str(jdbc)])
+    if spring:
+        dependencies = folder / 'classpath.txt'
+        run('mvn', '-B', '-q', 'org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath',
+            f'-Dmdep.outputFile={dependencies}')
+        classpath += os.pathsep + dependencies.read_text().strip()
+    sources = ['Replay.java', 'BatchReplay.java'] if spring else ['Replay.java']
+    run('javac', '--release', '17', '-cp', classpath, '-d', folder, *sources)
     password = folder / 'password'
     password.write_text(env['PGPASSWORD'] + '\n')
     cluster = folder / 'pg'
@@ -134,8 +148,9 @@ def experiment(archive, jdbc, folder):
             if report[key] != value:
                 raise RuntimeError(f'SQL/reference mismatch: {key}: {report[key]} != {value}')
         mark('reconcile_and_compare')
+        env['LAB_SNAPSHOT'] = report['sources']['olist_order_payments_dataset.csv']['sha256']
         report['injection'] = replay('inject')
-        if not report['injection'].endswith('rolled back to 5000'):
+        if not report['injection'].endswith('injected P1003' if spring else 'rolled back to 5000'):
             raise RuntimeError('missing rollback at the requested failure point')
         report['after_rollback'] = boundary(5000)
         report['post_commit_exit'] = replay('halt-after-commit')
@@ -143,17 +158,40 @@ def experiment(archive, jdbc, folder):
             raise RuntimeError('JVM did not exit at the requested failure point')
         report['after_halt'] = boundary(10000)
         mark('faults')
+        if spring:
+            halted = sql("SELECT job_execution_id FROM batch_job_execution WHERE status='STARTED'")
+            if not halted.isdecimal() or replay('probe') != 'blocked-running':
+                raise RuntimeError('expected one orphaned execution and a rejected launch')
+            boundary(10000)
+            replay('close-halted', halted)
+            report['halted_execution'] = int(halted)
+            mark('probe_and_close_halted')
         total = int(sql('SELECT count(*) FROM work'))
         report['restart'] = replay('resume')
         if not report['restart'].startswith(f'start=10000 end={total} '):
             raise RuntimeError('unexpected recovery cursor')
         report['after_restart'] = boundary(total)
         mark('recovery')
-        report['second_replay'] = replay('resume')
-        if report['second_replay'] != f'start={total} end={total} committed=0':
+        report['second_replay'] = replay('repeat' if spring else 'resume')
+        expected_repeat = 'blocked-completed' if spring else f'start={total} end={total} committed=0'
+        if report['second_replay'] != expected_repeat:
             raise RuntimeError('second run not a no-op')
         boundary(total)
         mark('empty_replay')
+        if spring:
+            report['executions'] = sql('''SELECT job.status, step.status, step.write_count
+                FROM batch_job_execution job JOIN batch_step_execution step USING(job_execution_id)
+                ORDER BY job_execution_id''').splitlines()
+            if report['executions'] != ['FAILED|FAILED|5000', 'FAILED|FAILED|5000',
+                                       f'COMPLETED|COMPLETED|{total - 10000}']:
+                raise RuntimeError(f"unexpected job history: {report['executions']}")
+        ledger = run('psql', '-XqAt', '-v', 'ON_ERROR_STOP=1', '-c', '''COPY (
+            SELECT w.id,w.captured,w.refunded,t.id,t.kind,t.amount,j.account,j.delta FROM wallets w
+            JOIN transfers t ON t.wallet=w.id JOIN journal j ON j.event_id=t.id
+            ORDER BY t.id COLLATE "C",j.account COLLATE "C"
+        ) TO STDOUT WITH CSV''')
+        report['ledger_sha256'] = hashlib.sha256(ledger.encode()).hexdigest()
+        mark('digest')
         report['simulated_race'] = replay('race').splitlines()
         mark('concurrency')
         sql('ANALYZE wallets; ANALYZE transfers; ANALYZE journal')
@@ -173,11 +211,17 @@ if __name__ == '__main__':
     parser.add_argument('archive', type=Path)
     parser.add_argument('--jdbc', type=Path, default=Path.home() / '.m2/repository/org/postgresql/postgresql/42.7.8/postgresql-42.7.8.jar')
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--compare-spring', action='store_true')
     args = parser.parse_args()
     if not args.jdbc.is_file():
         parser.error('supply --jdbc /path/to/postgresql.jar')
     with tempfile.TemporaryDirectory(prefix='settlement-') as temporary:
         summary = experiment(args.archive, args.jdbc.resolve(), Path(temporary))
+    if args.compare_spring:
+        with tempfile.TemporaryDirectory(prefix='batch-') as temporary:
+            batch = experiment(args.archive, args.jdbc.resolve(), Path(temporary), spring=True)
+        compare(summary, batch)
+        summary = dict(jdbc=summary, spring=batch, same_ledger=True)
     text = json.dumps(summary, indent=2, sort_keys=True)
     if args.output:
         args.output.write_text(text + '\n', encoding='utf-8')

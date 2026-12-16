@@ -3,10 +3,28 @@ from dataclasses import replace
 from io import StringIO
 
 import retention
+import doris_lab
 from retention import analyze, decompose, load
 
 
 class RetentionTest(unittest.TestCase):
+    def test_doris_rejects_wrong_overlap_missing_and_repeated_arm(self):
+        expected = {'gate_30': dict(players=3, d1=2, d7=1, both=1, d7_without_d1=0),
+                    'gate_40': dict(players=2, d1=0, d7=2, both=0, d7_without_d1=2)}
+        rows = [('gate_40', 2, 0, 2, 0, 2), ('gate_30', 3, 2, 1, 1, 0)]
+        doris_lab.verify(rows, expected)
+        for invalid in (rows[:1], rows + rows, [rows[0], ('gate_30', 3, 2, 1, 0, 1)]):
+            with self.assertRaisesRegex(ValueError, 'cohort'):
+                doris_lab.verify(invalid, expected)
+
+    def test_reject_partial_stream_load(self):
+        result = dict(Status='Success', NumberLoadedRows=10, NumberTotalRows=10, NumberFilteredRows=0,
+                      NumberUnselectedRows=0)
+        doris_lab.check_load(result, 10)
+        for change in (dict(Status='Publish Timeout'), dict(NumberLoadedRows=9), dict(NumberFilteredRows=1)):
+            with self.assertRaisesRegex(ValueError, 'Stream Load'):
+                doris_lab.check_load({**result, **change}, 10)
+
     def test_shards_reordered_repeated_and_sparse(self):
         players = {index * 100003: ('gate_30' if index % 2 else 'gate_40', index, index % 2, index % 3 == 0)
                    for index in range(1, 131)}
