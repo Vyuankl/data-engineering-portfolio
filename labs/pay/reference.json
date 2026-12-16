@@ -1,0 +1,54 @@
+{
+  "amounts_cents": {
+    "due": 1584355324,
+    "excluded_zero_parts": 9,
+    "matched_keys_paid": 1584628017,
+    "multi_line_split": 275,
+    "naive_inner_paid": 2030813471,
+    "no_detail_headers": 0,
+    "paid": 1600887212,
+    "split_orders": 2961
+  },
+  "gaps_by_status": [
+    {
+      "abs_cents": 3201,
+      "orders": 2,
+      "status": "canceled"
+    },
+    {
+      "abs_cents": 323300,
+      "orders": 569,
+      "status": "delivered"
+    },
+    {
+      "abs_cents": 1,
+      "orders": 1,
+      "status": "invoiced"
+    },
+    {
+      "abs_cents": 693,
+      "orders": 4,
+      "status": "shipped"
+    }
+  ],
+  "orders": {
+    "amount_gap": 576,
+    "items_only": 1,
+    "matched": 98089,
+    "payments_only": 775
+  },
+  "sources": {
+    "olist_order_items_dataset.csv": {
+      "rows": 112650,
+      "sha256": "0bc4d068c4fe38cbb01bd90e8746e3c613fe7b4baef75fab7b0e329701c3e279"
+    },
+    "olist_order_payments_dataset.csv": {
+      "rows": 103886,
+      "sha256": "4f713964f2815dbbaa40b9488268c55aac3627bfce5aa96cf58d1f3616de3cc0"
+    },
+    "olist_orders_dataset.csv": {
+      "rows": 99441,
+      "sha256": "8df58ef3d2d7e9944010f7beecd9b75367f5588ec6e3c91cec19ae3345ef9ecf"
+    }
+  }
+}

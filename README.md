@@ -1,13 +1,18 @@
 # 数据开发作品集
 
-两个可在本地复跑的数据工程项目，分别覆盖实时链路故障恢复与金融数据的披露版本管理。
+四个可独立复跑的数据工程项目，分别研究实验分母、资金对账、实时恢复和财报版本管理。
 
 | 项目 | 实现 | 可验证的业务问题 |
 | --- | --- | --- |
+| [关卡实验与留存分母审计](labs/game/README.md) | Python 位图、SQLite、A/B 实验 | 只看重度玩家，会把第七天留存差距放大多少？ |
+| [分笔支付与结算差异重放](labs/pay/README.md) | Java 17、JDBC、PostgreSQL、Python | 如何区分明细关联放大、真实数据差异和跨日到账？ |
 | [LLM 推理流量回放与故障恢复](stream/README.md) | Python、Kafka、PyFlink、Spark、SQLite | 实时窗口能否处理重复和迟到，故障恢复后怎样证明结果正确 |
 | [SEC 财报时点数仓](warehouse/README.md) | Python、PySpark、Iceberg、Airflow | 同一个财务事实在披露修订前后分别是什么值，历史回补能否重复运行 |
 
 ## 运行结果
+
+- **游戏实验。** 90,189 名玩家按原分组比较，D7 留存差为 −0.82 个百分点。只选局数不少于 40 的玩家，差值变成 −1.78 个百分点。后一项是筛选敏感性，不是实验效果。[核验记录](labs/game/run.json)
+- **支付对账。** 99,441 个订单、103,886 笔支付。相同订单范围内，直接关联明细会多计 4,461,854.54 BRL。真实订单核算与人工构造的退款竞争、到账延迟分别验收。[独立基准](labs/pay/reference.json) · [问题复盘](labs/interview.md)
 
 - **Azure 实时链路。** 用 20,716 条真实请求、4 个 Kafka 分区和 4 个 Flink 并行任务验证 Checkpoint 恢复。故障后同一窗口重放并写入两次，15 个窗口最终都与 Spark 对账一致。注入每条 2 毫秒处理延迟时，单机 1 路与 4 路追平时间分别为 55.05 秒和 15.94 秒。 [多分区恢复](docs/evidence/azure/multi-partition-recovery.json) · [并行度对照](docs/evidence/azure/parallelism.json)
 - **SEC 财报数仓。** 从两个季度公开归档加工 97,073 条披露事实。分别在明细表提交后、最新表提交后注入中断。两种情况下读者都继续看到上一个发布版本，重跑后最新表与全量结果双向差异为 0。SQL 扫描对照采用 1 次预热和 5 次交替测量，日期范围条件的扫描中位数从 97,073 行降至 45,471 行。 [中断矩阵](docs/evidence/sec/publication-fault-matrix.json) · [重复扫描基准](docs/evidence/sec/benchmark-repeated.json)

@@ -1,0 +1,36 @@
+name: Retention and settlement verification
+on:
+  push:
+    paths: ['labs/**', '.github/workflows/labs.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Counterexamples
+        run: |
+          python3 -m unittest discover -s labs/game -v
+          python3 -m unittest discover -s labs/pay -v
+      - name: PostgreSQL settlement replay
+        run: |
+          export PATH="$(pg_config --bindir):$PATH"
+          mvn -B -q dependency:get -Dartifact=org.postgresql:postgresql:42.7.8
+          curl -fsSL --retry 3 https://www.kaggle.com/api/v1/datasets/download/olistbr/brazilian-ecommerce -o /tmp/olist.zip
+          python3 labs/pay/reference.py /tmp/olist.zip --output /tmp/reference.json
+          diff labs/pay/reference.json /tmp/reference.json
+          python3 labs/pay/run.py /tmp/olist.zip --output /tmp/replay.json
+      - name: Game cohorts
+        run: |
+          curl -fsSL --retry 3 'https://cdn.jsdelivr.net/gh/nitishsahay023/CookieCats_ABTesting_DataCamp_Project@master/cookie_cats.csv' -o /tmp/players.csv
+          python3 labs/game/retention.py /tmp/players.csv --output /tmp/game.json
+          diff <(jq 'del(.bitmap_build_ms,.query_ms,.median_ms)' labs/game/run.json) <(jq 'del(.bitmap_build_ms,.query_ms,.median_ms)' /tmp/game.json)
