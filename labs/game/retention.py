@@ -9,10 +9,12 @@ import sqlite3
 import statistics
 import time
 from contextlib import closing
+from dataclasses import dataclass
 from pathlib import Path
 
 
 ARMS = ('gate_30', 'gate_40')
+MASKS = (*ARMS, 'd1', 'd7', 'played', 'r30', 'r40')
 FIELDS = ['userid', 'version', 'sum_gamerounds', 'retention_1', 'retention_7']
 
 
@@ -62,14 +64,80 @@ def decompose(before, after):
 
 
 def build_index(players):
-    masks = {key: bytearray((len(players) + 7) // 8)
-             for key in (*ARMS, 'd1', 'd7', 'played', 'r30', 'r40')}
+    masks = {key: bytearray((len(players) + 7) // 8) for key in MASKS}
     for index, (arm, rounds, day1, day7) in enumerate(players.values()):
         for key, include in ((arm, True), ('d1', day1), ('d7', day7), ('played', rounds > 0),
                              ('r30', rounds >= 30), ('r40', rounds >= 40)):
             if include:
                 masks[key][index // 8] |= 1 << (index % 8)
     return {key: int.from_bytes(value, 'little') for key, value in masks.items()}
+
+
+@dataclass(frozen=True)
+class Block:
+    snapshot: str
+    offset: int
+    size: int
+    masks: dict
+
+
+def partition(players, shards):
+    if not 1 <= shards <= len(players):
+        raise ValueError('need one or more players per shard')
+    ordered = sorted(players.items())
+    digest = hashlib.sha256(b'GateLens:v1\n')
+    for uid, (arm, rounds, first, seventh) in ordered:
+        digest.update(f'{uid},{arm},{rounds},{int(first)},{int(seventh)}\n'.encode())
+    snapshot = digest.hexdigest()
+    blocks = []
+    for number in range(shards):
+        start = len(ordered) * number // shards
+        end = len(ordered) * (number + 1) // shards
+        blocks.append(Block(snapshot, start, end - start, build_index(dict(ordered[start:end]))))
+    return blocks
+
+
+def combine(blocks, total):
+    if not blocks or len({block.snapshot for block in blocks}) != 1:
+        raise ValueError('missing or mixed snapshot')
+    distinct = {}
+    for block in blocks:
+        if distinct.setdefault(block.offset, block) != block:
+            raise ValueError('conflicting block replay')
+    merged = dict.fromkeys(MASKS, 0)
+    cursor = 0
+    for offset, block in sorted(distinct.items()):
+        if offset != cursor or not 0 < block.size <= total - cursor:
+            raise ValueError('invalid block coverage')
+        masks = block.masks
+        if (masks.keys() != merged.keys() or any(value < 0 or value.bit_length() > block.size for value in masks.values())
+                or masks[ARMS[0]] ^ masks[ARMS[1]] != (1 << block.size) - 1):
+            raise ValueError('invalid block masks')
+        for key in MASKS:
+            merged[key] |= masks[key] << offset
+        cursor += block.size
+    if cursor != total:
+        raise ValueError('incomplete block coverage')
+    return merged
+
+
+def shard_audit(players, shards):
+    blocks = partition(players, shards)
+    unsafe = dict.fromkeys(MASKS, 0)
+    for block in blocks:
+        for key in MASKS:
+            unsafe[key] |= block.masks[key]
+    delivery = [*reversed(blocks), blocks[0]]
+    merged = combine(delivery, len(players))
+    expected = build_index(dict(sorted(players.items())))
+    differences = sum((merged[key] ^ expected[key]).bit_count() for key in MASKS)
+    if differences:
+        raise RuntimeError(f'{differences} bit differences after merge')
+    control, treatment = ARMS
+    return dict(shards=shards, replayed_blocks=len(delivery) - len(blocks),
+                unsafe_union_players=(unsafe[control] | unsafe[treatment]).bit_count(),
+                unsafe_arm_overlap=(unsafe[control] & unsafe[treatment]).bit_count(),
+                merged_players=(merged[control] | merged[treatment]).bit_count(), different_bits=differences)
 
 
 def counts(masks, segment=None):
@@ -146,6 +214,8 @@ def main():
     with args.csv.open(encoding='utf-8-sig', newline='') as stream:
         players, duplicates = load(stream)
     report = analyze(players)
+    report['shard_audit'] = [shard_audit(players, shards) for shards in (2, 8, 32) if shards <= len(players)]
+    print('Shard audit', report['shard_audit'])
     report.update(sha256=hashlib.sha256(args.csv.read_bytes()).hexdigest(), unique=len(players),
                   duplicate_rows=duplicates, simulated_mix=decompose(
                       {'organic': (90, 72), 'ads': (10, 1)}, {'organic': (10, 9), 'ads': (90, 18)}))

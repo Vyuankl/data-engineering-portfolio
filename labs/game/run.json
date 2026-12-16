@@ -181,6 +181,32 @@
     "bitmap": 0.151417,
     "sqlite": 108.109583
   },
+  "shard_audit": [
+    {
+      "shards": 2,
+      "replayed_blocks": 1,
+      "unsafe_union_players": 45095,
+      "unsafe_arm_overlap": 22498,
+      "merged_players": 90189,
+      "different_bits": 0
+    },
+    {
+      "shards": 8,
+      "replayed_blocks": 1,
+      "unsafe_union_players": 11274,
+      "unsafe_arm_overlap": 11174,
+      "merged_players": 90189,
+      "different_bits": 0
+    },
+    {
+      "shards": 32,
+      "replayed_blocks": 1,
+      "unsafe_union_players": 2819,
+      "unsafe_arm_overlap": 2819,
+      "merged_players": 90189,
+      "different_bits": 0
+    }
+  ],
   "sha256": "91bb91e2e25f42f6bd6d4920346d8f89ecb82fe442b257272cc258dbcc8e9c97",
   "unique": 90189,
   "duplicate_rows": 0,

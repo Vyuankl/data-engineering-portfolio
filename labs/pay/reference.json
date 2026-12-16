@@ -9,6 +9,32 @@
     "paid": 1600887212,
     "split_orders": 2961
   },
+  "gap_profile": {
+    "bands": {
+      "one_cent": {
+        "above": 103,
+        "abs_cents": 273,
+        "below": 170,
+        "net_cents": -67,
+        "orders": 273
+      },
+      "over_100": {
+        "above": 232,
+        "abs_cents": 326233,
+        "below": 17,
+        "net_cents": 286719,
+        "orders": 249
+      },
+      "two_to_100": {
+        "above": 32,
+        "abs_cents": 689,
+        "below": 22,
+        "net_cents": 387,
+        "orders": 54
+      }
+    },
+    "top10_abs_cents": 80323
+  },
   "gaps_by_status": [
     {
       "abs_cents": 3201,

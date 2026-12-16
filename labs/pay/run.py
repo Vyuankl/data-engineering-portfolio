@@ -29,6 +29,12 @@ SOURCES = {
 }
 
 
+def verify_boundary(position, state):
+    expected = f'{position}|{position}|{position}|{2 * position}'
+    if state != expected:
+        raise RuntimeError(f'wrong commit boundary: {state} != {expected}')
+
+
 def experiment(archive, jdbc, folder):
     previous = time.monotonic()
     durations = {}
@@ -55,7 +61,18 @@ def experiment(archive, jdbc, folder):
         return run('psql', '-XqAt', '-v', 'ON_ERROR_STOP=1', '-c', statement, data=data)
 
     def replay(mode):
-        return run('java', '-cp', os.pathsep.join([str(folder), str(jdbc)]), 'Replay', mode)
+        try:
+            return run('java', '-cp', os.pathsep.join([str(folder), str(jdbc)]), 'Replay', mode)
+        except subprocess.CalledProcessError as failure:
+            if mode != 'halt-after-commit' or failure.returncode != 73:
+                raise
+            return failure.returncode
+
+    def boundary(position):
+        state = sql('''SELECT cursor_id,(SELECT count(*) FROM wallets),(SELECT count(*) FROM transfers),
+                       (SELECT count(*) FROM journal) FROM progress WHERE job='capture' ''')
+        verify_boundary(position, state)
+        return dict(zip(('cursor', 'wallets', 'transfers', 'legs'), map(int, state.split('|'))))
 
     run('javac', '--release', '17', '-d', folder, 'Replay.java')
     password = folder / 'password'
@@ -98,6 +115,19 @@ def experiment(archive, jdbc, folder):
             SELECT coalesce(json_agg(summary),'[]') FROM (SELECT status, count(*) orders, sum(abs(delta)) abs_cents
             FROM recon WHERE issue='amount_gap' GROUP BY status ORDER BY status) summary
         '''))
+        report['gap_profile'] = json.loads(sql('''
+            WITH gaps AS (
+                SELECT delta, abs(delta) AS magnitude FROM recon WHERE issue='amount_gap'
+            ), bands AS (
+                SELECT CASE WHEN magnitude=1 THEN 'one_cent' WHEN magnitude<=100 THEN 'two_to_100'
+                            ELSE 'over_100' END AS band, count(*) AS orders,
+                       count(*) FILTER (WHERE delta>0) AS above, count(*) FILTER (WHERE delta<0) AS below,
+                       sum(magnitude) AS abs_cents, sum(delta) AS net_cents FROM gaps GROUP BY 1
+            )
+            SELECT json_build_object('bands', coalesce(json_object_agg(band,to_jsonb(bands)-'band'),'{}'),
+                'top10_abs_cents', (SELECT coalesce(sum(magnitude),0) FROM
+                    (SELECT magnitude FROM gaps ORDER BY magnitude DESC LIMIT 10) largest)) FROM bands
+        '''))
         with zipfile.ZipFile(archive) as source:
             expected = compute(source)
         for key, value in expected.items():
@@ -105,13 +135,25 @@ def experiment(archive, jdbc, folder):
                 raise RuntimeError(f'SQL/reference mismatch: {key}: {report[key]} != {value}')
         mark('reconcile_and_compare')
         report['injection'] = replay('inject')
-        if sql('SELECT cursor_id,(SELECT count(*) FROM wallets),(SELECT count(*) FROM journal) FROM progress') != '5000|5000|10000':
-            raise RuntimeError('partial commit after injected failure')
+        if not report['injection'].endswith('rolled back to 5000'):
+            raise RuntimeError('missing rollback at the requested failure point')
+        report['after_rollback'] = boundary(5000)
+        report['post_commit_exit'] = replay('halt-after-commit')
+        if report['post_commit_exit'] != 73:
+            raise RuntimeError('JVM did not exit at the requested failure point')
+        report['after_halt'] = boundary(10000)
+        mark('faults')
+        total = int(sql('SELECT count(*) FROM work'))
         report['restart'] = replay('resume')
+        if not report['restart'].startswith(f'start=10000 end={total} '):
+            raise RuntimeError('unexpected recovery cursor')
+        report['after_restart'] = boundary(total)
+        mark('recovery')
         report['second_replay'] = replay('resume')
-        if not report['second_replay'].endswith('committed=0'):
+        if report['second_replay'] != f'start={total} end={total} committed=0':
             raise RuntimeError('second run not a no-op')
-        mark('replay_and_restart')
+        boundary(total)
+        mark('empty_replay')
         report['simulated_race'] = replay('race').splitlines()
         mark('concurrency')
         sql('ANALYZE wallets; ANALYZE transfers; ANALYZE journal')

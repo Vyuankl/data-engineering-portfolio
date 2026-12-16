@@ -3,6 +3,7 @@
 import argparse
 import csv
 import hashlib
+import heapq
 import io
 import json
 import zipfile
@@ -16,6 +17,26 @@ def cents(field):
     if value < 0 or value != int(value):
         raise ValueError('not an exact non-negative cent amount')
     return int(value)
+
+
+def gap_profile(deltas):
+    bands = {}
+    largest = []
+    for delta in deltas:
+        if not delta:
+            continue
+        magnitude = abs(delta)
+        if len(largest) < 10:
+            heapq.heappush(largest, magnitude)
+        else:
+            heapq.heappushpop(largest, magnitude)
+        band = 'one_cent' if magnitude == 1 else 'two_to_100' if magnitude <= 100 else 'over_100'
+        group = bands.setdefault(band, dict(orders=0, above=0, below=0, abs_cents=0, net_cents=0))
+        group['orders'] += 1
+        group['above' if delta > 0 else 'below'] += 1
+        group['abs_cents'] += magnitude
+        group['net_cents'] += delta
+    return dict(bands=bands, top10_abs_cents=sum(largest))
 
 
 def compute(archive):
@@ -58,6 +79,7 @@ def compute(archive):
         else:
             issues['matched'] += 1
     return dict(sources=sources, orders=dict(issues),
+                gap_profile=gap_profile(paid[key] - due[key] for key in paid if key in due and key in status),
                 gaps_by_status=[dict(status=key, **gaps[key]) for key in sorted(gaps)],
                 amounts_cents=dict(naive_inner_paid=sum(paid[key] * lines[key] for key in paid),
                                    matched_keys_paid=sum(paid[key] for key in due),

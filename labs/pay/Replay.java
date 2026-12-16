@@ -36,7 +36,7 @@ public final class Replay {
             insert.setLong(1,start);
             int legs = insert.executeUpdate();
             if (legs % 2 != 0) throw new SQLException("incomplete double entry");
-            if (inject) throw new SQLException("injected after entries, before cursor", "P1003");
+            if (inject && legs > 0) throw new SQLException("injected after entries, before cursor", "P1003");
             try (var update = connection.prepareStatement("UPDATE progress SET cursor_id=? WHERE job='capture'")) {
                 update.setLong(1,start + legs / 2);
                 if (update.executeUpdate() != 1) throw new SQLException("missing progress");
@@ -45,7 +45,7 @@ public final class Replay {
         }
     }
 
-    private static void replay(boolean inject) throws SQLException {
+    private static void replay(String mode) throws SQLException {
         try (var connection = connect()) {
             connection.setAutoCommit(false);
             long initial = cursor(connection);
@@ -53,10 +53,11 @@ public final class Replay {
             while (true) {
                 long start = cursor(connection);
                 try {
-                    int rows = chunk(connection, start, inject && batches == 1);
+                    int rows = chunk(connection, start, mode.equals("inject") && batches == 1);
                     connection.commit();
+                    if (mode.equals("halt-after-commit") && rows > 0) Runtime.getRuntime().halt(73);
                     if (rows == 0) {
-                        if (inject) throw new IllegalStateException("need >5000 records for injection");
+                        if (!mode.equals("resume")) throw new IllegalStateException("missing injection target");
                         System.out.printf("start=%d end=%d committed=%d%n",initial,start,batches);
                         return;
                     }
@@ -126,8 +127,7 @@ public final class Replay {
     public static void main(String[] args) throws Exception {
         switch (args[0]) {
             case "race" -> race();
-            case "inject" -> replay(true);
-            case "resume" -> replay(false);
+            case "inject", "halt-after-commit", "resume" -> replay(args[0]);
             default -> throw new IllegalArgumentException(args[0]);
         }
     }

@@ -1,10 +1,38 @@
 import unittest
+from dataclasses import replace
 from io import StringIO
 
+import retention
 from retention import analyze, decompose, load
 
 
 class RetentionTest(unittest.TestCase):
+    def test_shards_reordered_repeated_and_sparse(self):
+        players = {index * 100003: ('gate_30' if index % 2 else 'gate_40', index, index % 2, index % 3 == 0)
+                   for index in range(1, 131)}
+        blocks = retention.partition(players, 7)
+        reverse = retention.partition(dict(reversed(list(players.items()))), 7)
+        self.assertEqual(blocks, reverse)
+        merged = retention.combine([*reversed(blocks), blocks[0]], len(players))
+        self.assertEqual(merged, retention.build_index(players))
+        self.assertEqual(retention.shard_audit(players, 7)['replayed_blocks'], 1)
+
+    def test_missing_or_mixed_snapshot_rejected(self):
+        players = {11: ('gate_30', 30, 0, 0), 32: ('gate_40', 42, 1, 1)}
+        blocks = retention.partition(players, 2)
+        changed = retention.partition({**players, 11: ('gate_30', 30, 0, 1)}, 2)
+        with self.assertRaisesRegex(ValueError, 'coverage'):
+            retention.combine([blocks[0], blocks[0]], 2)
+        with self.assertRaisesRegex(ValueError, 'snapshot'):
+            retention.combine([changed[0], blocks[1]], 2)
+        with self.assertRaisesRegex(ValueError, 'conflicting'):
+            retention.combine([*blocks, replace(blocks[0], size=2)], 2)
+        for key in ('gate_40', 'd7'):
+            masks = {**blocks[0].masks, key: 1 if key == 'gate_40' else 2}
+            with self.assertRaisesRegex(ValueError, 'masks'):
+                retention.combine([replace(blocks[0], masks=masks), blocks[1]], 2)
+        self.assertEqual(retention.shard_audit(players, 2)['unsafe_union_players'], 1)
+
     def players(self, rows):
         return load(StringIO('userid,version,sum_gamerounds,retention_1,retention_7\n' + rows))
 
