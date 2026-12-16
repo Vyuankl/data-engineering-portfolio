@@ -1,0 +1,87 @@
+{
+  "experiment": {
+    "mode": "late",
+    "topic": "portfolio-late-1797398287392893000",
+    "python_mode": "thread",
+    "source_events": 8496,
+    "partitions": 1,
+    "flink_parallelism": 1,
+    "injected_delay_ms": 0,
+    "publish_to_checkpoint_drain_seconds": 10.77,
+    "source_events_per_drain_second": 788.7,
+    "final_partition_offsets": [
+      {
+        "partition": 0,
+        "end": 8497,
+        "committed": 8497,
+        "lag": 0
+      }
+    ],
+    "peak_committed_lag": 8496,
+    "peak_backpressure_ms_per_second": 51.0,
+    "restored_checkpoints": 0,
+    "running_observed_seconds_after_failure": null,
+    "windows": 6,
+    "late_events": 1,
+    "failure": null,
+    "replay_boundary": null
+  },
+  "reconciliation": {
+    "before_repair": {
+      "source_requests": 8496,
+      "expected_windows": 6,
+      "differences": [
+        {
+          "window_ms": 1715299200000,
+          "expected": [
+            1537,
+            3671963,
+            34817
+          ],
+          "actual": [
+            1536,
+            3669801,
+            34812
+          ]
+        }
+      ],
+      "late_events": 1,
+      "repaired_windows": 0
+    },
+    "repair": {
+      "source_requests": 8496,
+      "expected_windows": 6,
+      "differences": [
+        {
+          "window_ms": 1715299200000,
+          "expected": [
+            1537,
+            3671963,
+            34817
+          ],
+          "actual": [
+            1536,
+            3669801,
+            34812
+          ]
+        }
+      ],
+      "late_events": 1,
+      "repaired_windows": 1
+    },
+    "after_repair": {
+      "source_requests": 8496,
+      "expected_windows": 6,
+      "differences": [],
+      "late_events": 1,
+      "repaired_windows": 0
+    },
+    "repair_repeat": {
+      "source_requests": 8496,
+      "expected_windows": 6,
+      "differences": [],
+      "late_events": 1,
+      "repaired_windows": 0
+    }
+  }
+}

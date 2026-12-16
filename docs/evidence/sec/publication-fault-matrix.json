@@ -1,0 +1,51 @@
+{
+  "dataset": {
+    "q1_sha256": "4386e7057cc216b6fc729d8f957998acb831d29be7b16f6d8ed0f6b1ab74eba5",
+    "q2_sha256": "81bf19bdb5606d5ee0164a8de8b7e96d5546170e42e59bcbf95b652ca83ac5d7",
+    "description": "SEC 2025 Q1 and Q2 full public archives; separate local Iceberg warehouse per failure point."
+  },
+  "scenarios": [
+    {
+      "interrupt_after_table_commit": "facts",
+      "visible_publication_before_and_during": {
+        "version": 1,
+        "fact_count": 50723,
+        "latest_count": 49949
+      },
+      "as_of_revenue_before_and_during_usd": "111209142",
+      "physical_verification_during": {
+        "missing_from_incremental": 45353,
+        "extra_in_incremental": 6467,
+        "duplicate_fact_keys": 0
+      },
+      "after_retry": {
+        "publish_version": 2,
+        "fact_count": 97073,
+        "latest_count": 88835,
+        "verification_differences": 0,
+        "q2_revision_revenue_usd": "109325742"
+      }
+    },
+    {
+      "interrupt_after_table_commit": "latest",
+      "visible_publication_before_and_during": {
+        "version": 1,
+        "fact_count": 50723,
+        "latest_count": 49949
+      },
+      "as_of_revenue_before_and_during_usd": "111209142",
+      "physical_verification_during": {
+        "missing_from_incremental": 0,
+        "extra_in_incremental": 0,
+        "duplicate_fact_keys": 0
+      },
+      "after_retry": {
+        "publish_version": 2,
+        "fact_count": 97073,
+        "latest_count": 88835,
+        "verification_differences": 0,
+        "q2_revision_revenue_usd": "109325742"
+      }
+    }
+  ]
+}

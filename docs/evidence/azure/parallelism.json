@@ -87,7 +87,7 @@
           853306
         ],
         "csv_sha256": "711d7df3fd54f7143bf8a588c7e4d1369378c17a5c6a6d9388aa594dded6766b",
-        "complete_rows": 20716
+        "complete_records": 20716
       },
       "runs": [
         {

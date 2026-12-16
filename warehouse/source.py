@@ -10,6 +10,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.request import Request, urlopen
+from zoneinfo import ZoneInfo
 from zipfile import ZipFile
 
 BASE = "https://www.sec.gov/files/dera/data/financial-statement-data-sets"
@@ -29,7 +30,10 @@ def quarter_url(quarter):
 
 
 def utc_cutoff(day):
-    return datetime.combine(date.fromisoformat(day) + timedelta(days=1), time.min, timezone.utc)
+    """Return the UTC instant immediately after a calendar day in SEC local time."""
+    next_day = date.fromisoformat(day) + timedelta(days=1)
+    local_cutoff = datetime.combine(next_day, time.min).replace(tzinfo=ZoneInfo("America/New_York"))
+    return local_cutoff.astimezone(timezone.utc)
 
 
 def file_sha256(path):

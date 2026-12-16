@@ -6,9 +6,7 @@ import os
 import sys
 import time
 from contextlib import contextmanager
-from datetime import timezone
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 from warehouse.source import utc_cutoff
 
@@ -122,8 +120,13 @@ def merge(spark, table, frame, keys, update=False):
     """)
 
 
-class InterruptedAfterFacts(RuntimeError):
-    """Intentional interruption for the local recovery experiment."""
+class InterruptedAfterStage(RuntimeError):
+    """Intentional interruption after a selected table commit in a local experiment."""
+
+
+def interrupt_if_requested(stage, interrupt_after):
+    if stage == interrupt_after:
+        raise InterruptedAfterStage(f"Interrupted after the {stage} table commit")
 
 
 def snapshot_id(spark, table):
@@ -153,7 +156,7 @@ def published_tables(spark):
     return read_snapshot(FACT, info["fact_snapshot_id"]), read_snapshot(LATEST, info["latest_snapshot_id"]), info
 
 
-def ingest(spark, batch, interrupt_after_facts=False):
+def ingest(spark, batch, interrupt_after=None):
     from pyspark.sql import functions as F
 
     manifest = json.loads((batch / "manifest.json").read_text())
@@ -191,12 +194,12 @@ def ingest(spark, batch, interrupt_after_facts=False):
 
         merge(spark, "sec.financial.submissions", submissions, ["accession"])
         merge(spark, FACT, facts, RAW_KEY)
-        if interrupt_after_facts:
-            raise InterruptedAfterFacts(f"{quarter}: facts committed before latest and batch ledger")
+        interrupt_if_requested("facts", interrupt_after)
         affected_keys = facts.select(*KEY).distinct().persist()
         try:
             candidates = spark.table(FACT).join(F.broadcast(affected_keys), KEY, "inner")
             merge(spark, LATEST, latest_rows(candidates), KEY, update=True)
+            interrupt_if_requested("latest", interrupt_after)
             count = facts.count()
             keys = affected_keys.count()
             fact_snapshot = snapshot_id(spark, FACT)
@@ -219,7 +222,7 @@ def ingest(spark, batch, interrupt_after_facts=False):
 def as_of(spark, day, cik, tag):
     from pyspark.sql import functions as F
 
-    cutoff = utc_cutoff(day).replace(tzinfo=ZoneInfo("America/New_York")).astimezone(timezone.utc)
+    cutoff = utc_cutoff(day)
     published_facts, _, _ = published_tables(spark)
     facts = published_facts.where(
         (F.col("accepted_at") < F.lit(cutoff)) & (F.col("cik") == cik) & (F.col("tag") == tag),
@@ -263,8 +266,13 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     load = commands.add_parser("ingest")
     load.add_argument("batches", type=Path, nargs="+")
-    load.add_argument("--interrupt-after-facts", action="store_true",
-                      help="Local experiment only: exit after the fact table commits")
+    failpoint = load.add_mutually_exclusive_group()
+    failpoint.add_argument("--interrupt-after", choices=("facts", "latest"),
+                           help="Local experiment only: exit after a table commit but before publication")
+    failpoint.add_argument("--interrupt-after-facts", dest="interrupt_after", action="store_const", const="facts",
+                           help="Compatibility alias for --interrupt-after facts")
+    failpoint.add_argument("--interrupt-after-latest", dest="interrupt_after", action="store_const", const="latest",
+                           help="Compatibility alias for --interrupt-after latest")
     query = commands.add_parser("as-of")
     query.add_argument("--date", required=True)
     query.add_argument("--cik", type=int, required=True)
@@ -275,7 +283,7 @@ def main():
     args = parser.parse_args()
     if not args.jar.is_file():
         parser.error(f"Iceberg runtime missing: {args.jar}. Run scripts/bootstrap.sh.")
-    if getattr(args, "interrupt_after_facts", False) and (args.metastore_uri or len(args.batches) != 1):
+    if getattr(args, "interrupt_after", None) and (args.metastore_uri or len(args.batches) != 1):
         parser.error("The interruption experiment requires one batch and a local catalog")
     with warehouse_lock(args.root):
         spark = spark_session(args.root, args.jar, args.master, args.metastore_uri)
@@ -284,8 +292,8 @@ def main():
             if args.command == "ingest":
                 for batch in args.batches:
                     try:
-                        report = ingest(spark, batch, args.interrupt_after_facts)
-                    except InterruptedAfterFacts as failure:
+                        report = ingest(spark, batch, args.interrupt_after)
+                    except InterruptedAfterStage as failure:
                         print(str(failure), file=sys.stderr, flush=True)
                         raise SystemExit(75) from None
                     print(json.dumps(report, ensure_ascii=False), flush=True)

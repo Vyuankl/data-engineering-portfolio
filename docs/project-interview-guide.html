@@ -1,0 +1,759 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>两个个人项目学习与面试指南</title><style>body{margin:0;background:#f3f5f4;color:#1c2929;font:16px/1.8 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}main{max-width:1050px;margin:auto;padding:28px}article{background:#fff;margin:25px 0;padding:36px;border-radius:15px}h1,h3,h4,h5{line-height:1.5}h3{font-size:28px;color:#174f4b}h4{font-size:21px;margin-top:32px}h5{font-size:18px}table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;vertical-align:top;padding:12px;border:1px solid #dce5e0}th{background:#edf4f0}.table{overflow:auto}pre{background:#15252b;color:#e8eeee;padding:18px;border-radius:8px;overflow:auto;font:13px/1.65 ui-monospace,monospace}p code,li code,td code{background:#eef3f0;padding:2px 4px;border-radius:4px}.flow{display:flex;flex-wrap:wrap;gap:12px;list-style:none;padding:0}.flow li{flex:1;min-width:130px;background:#edf5f2;border:1px solid #c9ddd4;padding:14px;border-radius:8px}.flow span{display:block;font-size:13px}.note,blockquote{background:#f1f6f2;border-left:4px solid #47866d;padding:14px 20px}details{margin:12px 0;border:1px solid #dce5e0;border-radius:8px;padding:10px 15px}summary{cursor:pointer;font-weight:600}.article-tools{display:none}.article-kicker{font-size:12px;letter-spacing:.1em;color:#5e7770}nav{display:flex;gap:24px}a{color:#205f51}@media(max-width:650px){main{padding:12px}article{padding:20px}h3{font-size:24px}}@media print{body{background:white}main{padding:0}article{padding:0;break-before:page}pre{white-space:pre-wrap}}</style></head><body><main><h1>两个个人项目学习与面试指南</h1><p>2026-12-16 更新 · 真实公开数据 · 本机运行验证</p><nav><a href="#offline">SEC 财报数仓</a><a href="#realtime">Azure 实时回放</a></nav><article id="offline" class="project"><p class="article-kicker">04.02 / MORE PROJECTS</p><h3>个人项目｜SEC 财报时点数仓</h3><div class="article-tools"><button type="button" data-details-action="expand">展开本节</button><button type="button" data-details-action="collapse">收起本节</button></div><p class="note">本节更新于 2026-12-16。按业务问题 → 链路 → 数据粒度 → 实现 → 难点 → 面试表达阅读。下方内嵌源码和公开数据验收证据，可离线查看。</p><h4>1. 业务问题与目标</h4>
+<p>上市公司可能在首次提交年报后再提交修订版。比如一项 2024 年收入，原申报是 111,209,142 美元，修订申报改成 109,325,742 美元。</p>
+<p>如果只保存“当前最新值”，就无法回答“截至 2025 年 4 月 30 日，当时能查到多少”。因此项目保留每次披露，并提供按历史日期查询的能力，同时验证季度数据重复导入、任务中断和增量更新是否可靠。</p>
+<h4>2. 数据从哪里来，经过哪些步骤</h4>
+<figure><figcaption>沿数据流理解每个环节</figcaption><ol class="flow"><li><b>SEC 季度 ZIP</b><span>保留官方来源和哈希</span></li><li><b>Python 暂存</b><span>筛选指标、币种与申报</span></li><li><b>PySpark 加工</b><span>关联申报信息和数值</span></li><li><b>Iceberg 明细</b><span>保留所有披露版本</span></li><li><b>最新表与时点查询</b><span>按披露时间选择版本</span></li></ol><p>Airflow 在链路外编排暂存和导入。发布台账保存两表快照，查询按台账读取。</p></figure>
+<div class="table" role="region" tabindex="0" aria-label="项目学习对照表"><table><thead><tr><th scope="col">环节</th><th scope="col">作用</th><th scope="col">项目里的实现</th></tr></thead><tbody><tr><td>SEC ZIP</td><td>公开的季度财报数据来源</td><td>使用 2025 Q1、Q2 归档，保留下载地址和文件 SHA-256</td></tr><tr><td>Python</td><td>取数和输入质量检查</td><td>校验季度名称、归档完整性，筛选目标申报类型和财务指标</td></tr><tr><td>PySpark</td><td>分布式解析和加工</td><td>读取 <code>SUB</code> 申报信息与 <code>NUM</code> 数值，关联申报编号，规范日期和金额</td></tr><tr><td>Iceberg</td><td>表格式和快照管理</td><td>存披露明细、最新版本和批次台账，支持读取指定快照</td></tr><tr><td>Airflow</td><td>离线任务编排</td><td>先暂存归档，再导入仓库。季度参数支持手动回补，失败可重试</td></tr><tr><td>Hive Metastore</td><td>可选的表元数据服务</td><td>可作为 Iceberg Catalog。本机默认也可用 Hadoop Catalog，不依赖 Hive SQL 执行任务</td></tr></tbody></table></div>
+<h4>3. 表的粒度要讲清楚</h4>
+<div class="table" role="region" tabindex="0" aria-label="项目学习对照表"><table><thead><tr><th scope="col">表</th><th scope="col">一行代表什么</th><th scope="col">主键或用途</th></tr></thead><tbody><tr><td><code>sec.financial.facts</code></td><td>某个申报版本中的一项财务事实</td><td>申报编号 <code>accession</code> 加公司、指标、期间、季度数和单位</td></tr><tr><td><code>sec.financial.latest</code></td><td>某家公司某指标和期间目前最新的披露事实</td><td>公司 CIK、标签、期间、季度数和单位。按披露时间与申报编号选版本</td></tr><tr><td><code>sec.financial.batches</code></td><td>一次成功发布的季度批次</td><td>保存归档哈希、批次号、发布时间版本，以及明细表和最新表的快照编号</td></tr><tr><td><code>sec.financial.submissions</code></td><td>一份 SEC 申报的主体信息</td><td>申报编号 <code>accession</code></td></tr></tbody></table></div>
+<p>财务期间 <code>period_end</code> 和披露时间 <code>accepted_at</code> 是两个概念。前者回答“这笔数字属于哪个期间”，后者回答“市场何时能看到它”。<code>completed_at</code> 则记录本地批次完成时间，不能拿来替代披露时间。</p>
+<h4>4. 导入和查询的完整逻辑</h4>
+<ol><li>Python 下载季度 ZIP，检查 ZIP 可读取，并计算归档哈希。暂存目录用季度和哈希命名，便于识别数据版本。</li><li>只选择目标申报类型、六种常见 US-GAAP 指标、USD、合并口径的记录。项目当前过滤掉分部和共同申报主体记录，所以结果规模代表这个筛选范围。</li><li>PySpark 根据 <code>accession</code> 把申报信息和数值记录连接起来，统一日期、时区和金额类型。</li><li>写披露事实表时按“申报编号 + 业务键”做幂等合并。同一归档重跑不会重复插入。相同主键却出现不同金额时直接报错，避免静默覆盖冲突事实。</li><li>从新批次找出受影响的业务键，再回披露事实表读取这些键的所有版本，重新挑选最新版本并更新最新表。这样较早申报即使晚到，也不会仅因入库时间更晚而覆盖真正较新的披露。</li><li>明细表和最新表写完后，记录两张表各自的 Iceberg 快照编号及新的发布版本。面向查询的 <code>published</code> 和 <code>as-of</code> 读取台账所指向的快照。</li><li>历史查询先按披露时间过滤，再选版本。日期边界按纽约当地自然日计算，并转成 UTC 的次日零点作为排他上界。</li></ol>
+<p>示意 SQL 如下。实际程序还限制 CIK 和指标标签，并从已发布快照读取。</p>
+<pre><code>-- 先限定查询日期当时已经公开的版本，再取每个业务键的最新一版
+WITH visible AS (
+  SELECT *
+  FROM sec.financial.facts
+  WHERE accepted_at &lt; TIMESTAMP &#x27;2025-05-01 04:00:00&#x27;
+), ranked AS (
+  SELECT *, ROW_NUMBER() OVER (
+    PARTITION BY cik, tag, period_end, quarters, unit
+    ORDER BY accepted_at DESC, accession DESC
+  ) AS version_rank
+  FROM visible
+)
+SELECT * FROM ranked WHERE version_rank = 1;</code></pre>
+<h4>5. 关键难点与解决方式</h4>
+<h5>难点 A｜披露日期和财务期间容易混淆</h5>
+<p><b>问题</b>　只按财报期间排序，会把后来修订的数字提前显示在更早的历史查询里。</p>
+<p><b>处理</b>　保留 <code>period_end</code> 与 <code>accepted_at</code>。历史查询先筛选截止日之前已披露的版本，再对业务键做 <code>ROW_NUMBER()</code> 排序。纽约当地日期转换为 UTC 时还要考虑夏令时，代码已增加跨夏令时日期测试。</p>
+<p><b>验证</b>　MASSIMO GROUP 的同一年度收入在 2025 年 4 月 30 日返回原申报值 111,209,142 美元，在 5 月 31 日返回 10-K/A 修订值 109,325,742 美元，且申报编号与 SEC 原始归档一致。</p>
+<h5>难点 B｜增量批次中断后，部分表可能已更新</h5>
+<p><b>问题</b>　Iceberg 的事实表、最新表和批次台账分别提交，不能把三张表的提交说成一个跨表原子事务。进程在中间退出时，物理表可能暂时处于不同版本。</p>
+<p><b>处理</b>　导入顺序是事实表、最新表、批次台账。只有台账发布新的快照编号后，查询入口才读新版本。重跑按申报编号幂等合并事实，再重算受影响的业务键。</p>
+<p><b>验证</b>　分别在事实表提交后、最新表提交后注入中断。两种情况下，查询入口仍读取上一个发布版本。第二种中断时物理两表已完成，但台账仍指向旧快照。重跑后才发布新版本。</p>
+<h5>难点 C｜增量结果要证明等价于全量结果</h5>
+<p><b>处理</b>　对新批次业务键从事实表重新读取所有版本，再计算最新值。验收时用双向 <code>EXCEPT ALL</code> 比较最新表和全量重算结果，能同时发现漏行、多行和字段差异。</p>
+<p><b>实测</b>　两季度目标范围共 97,073 条披露事实。故障重跑前，最新表比全量预期少 45,353 行，同时有 6,467 行旧版本多余。重跑后最新表为 88,835 行，双向差异均为 0，披露事实主键重复数为 0。</p>
+<h5>难点 D｜日期过滤写法影响分区裁剪</h5>
+<p><b>处理</b>　表按 <code>period_end</code> 年份分区。把对日期列执行 <code>date_format()</code> 的过滤改成半开区间，例如 <code>&gt;= 2024-01-01 AND &lt; 2025-01-01</code>，让范围条件传到 Iceberg 扫描节点。</p>
+<p><b>验证</b>　每种 SQL 先预热一次，再交替运行五次，确认计数和金额一致。Spark 任务输入指标中的扫描行数中位数从 97,073 降到 45,471，约减少 53%。扫描字节中位数从 1,235,839 降到 482,462。耗时中位数 0.126 秒和 0.093 秒仅代表这次本机实验。</p>
+<h4>6. 面试口述模板</h4>
+<blockquote><p>我做的是一个 SEC 财报时点数仓，重点解决财报修订后怎样还原历史日期可见数据，以及季度批次中断后怎样安全重跑。Python 负责归档校验，PySpark 解析申报和数值数据，Iceberg 保存披露明细、最新版本和表快照，Airflow 负责季度编排。历史查询按披露时间过滤后选版本，回补则只重算受影响的业务键。我用两处故障注入、幂等重跑和双向差集验证恢复，最终增量结果与全量重算差异为零。</p></blockquote>
+<h4>7. 常见追问和简短回答</h4>
+<div class="table" role="region" tabindex="0" aria-label="项目学习对照表"><table><thead><tr><th scope="col">追问</th><th scope="col">回答要点</th></tr></thead><tbody><tr><td>为什么不能只保留最新表？</td><td>最新表丢掉旧申报版本，无法回答历史时点当时公开的值。</td></tr><tr><td>为什么先按披露时间过滤再排名？</td><td>若先选全局最新版本，旧日期过滤时可能只剩未来版本，历史可见值会丢失。</td></tr><tr><td>为什么回补只重算受影响键？</td><td>保留其他键不变，减少计算量。最后用全量重算结果做独立基线验证。</td></tr><tr><td>多表写入如何避免读到半成品？</td><td>写完后把各表快照编号写入发布台账，查询从台账指向的快照读取。各表仍然独立提交。</td></tr><tr><td>这个项目是不是生产级大规模系统？</td><td>这是基于真实公开 SEC 归档的本地项目，验证了逻辑、失败恢复和扫描行为，不代表生产容量或 SLA。</td></tr></tbody></table></div>
+<h4>8. 沿源码读一遍</h4>
+<div class="table" role="region" tabindex="0" aria-label="项目学习对照表"><table><thead><tr><th scope="col">阅读顺序</th><th scope="col">源码入口</th><th scope="col">先看懂什么</th></tr></thead><tbody><tr><td>1</td><td><code>warehouse/source.py</code> 的 <code>stage()</code></td><td><code>SUB</code> 保存申报信息，<code>NUM</code> 保存数值，按申报编号连接。过滤申报类型、币种和指标后保留来源哈希</td></tr><tr><td>2</td><td><code>warehouse/lakehouse.py</code> 的 <code>read_batch()</code>、<code>latest_rows()</code></td><td>如何统一金额类型和 UTC 时间，如何用复合业务键分组选择披露版本</td></tr><tr><td>3</td><td>同文件的 <code>ingest()</code>、<code>merge()</code></td><td>先检查空值和同键金额冲突，再合并事实、重算受影响键、发布快照</td></tr><tr><td>4</td><td>同文件的 <code>published_tables()</code>、<code>as_of()</code></td><td>一次查询先固定已发布快照，再限定历史日期，避免查到尚未发布的数据</td></tr><tr><td>5</td><td>同文件的 <code>compare()</code></td><td><code>EXCEPT ALL</code> 双向比较完整行，重复行的数量也参与比较</td></tr><tr><td>6</td><td><code>warehouse/benchmark.py</code></td><td>用任务事件日志统计扫描量，排除预热，交替测量，逐次检查结果一致性</td></tr><tr><td>7</td><td><code>airflow_dags/sec_quarterly.py</code></td><td>先准备归档再导入，如何传季度参数并复跑指定批次</td></tr></tbody></table></div>
+<p>用一条事实串起来理解。Q1 归档包含公司 A 的某年度收入 100，Q2 后来披露同一期间修订值 90。明细表保存两个申报版本，最新表选择披露时间较晚的 90。查询修订披露之前的日期时，先排除修订申报，再选出 100。这是解释用的小例子，实际验证使用前面的 MASSIMO GROUP 原始申报。</p>
+<h4>9. 更深入的设计取舍</h4>
+<ul><li><b>业务键为什么包含季度数和单位。</b> 同一财务截止日可能同时有单季度、累计年度指标，还可能有不同计量单位。漏掉这些字段会错误地把不同事实当作重复。资产等时点指标也需要与期间流量指标区分。</li><li><b>为什么金额用 Decimal。</b> 二进制浮点不能精确表示部分十进制小数。项目用 <code>DECIMAL(38,8)</code> 保留源数值精度，测试同时检查记录数和金额。财务含义仍需结合指标定义确认。</li><li><b>为什么不直接把六个标签合成收入。</b> 这些标签具有各自定义。当前按 <code>tag</code> 保留，不宣称已经完成跨标签的统一财务指标体系。</li><li><b>发布台账有什么代价。</b> 查询必须经过约定入口，且快照需在保留期内。本地文件锁仅串行化本机进程。多机写入还需统一提交协调、并发冲突重试和快照保留策略。</li><li><b>为什么当前能广播受影响键。</b> 这是本次样本规模下的选择。受影响键变大时要看广播体积、执行计划和 Executor 内存，再决定是否改为分布式连接。</li><li><b>如何对应数仓分层。</b> 归档和暂存保留来源，<code>facts</code> 是披露明细，<code>latest</code> 是当前版本派生结果，台账记录发布状态。项目没有单独建设完整的 DWS、ADS 指标服务层，介绍时按实际表职责讲。</li><li><b>这里的血缘有多细。</b> 每条事实能追到季度、归档哈希和申报编号。当前没有自动解析 SQL 得到完整字段级血缘。</li></ul>
+<h4>10. 可以直接练的追问</h4>
+<p><b>问“最难的地方是什么”时</b></p>
+<blockquote><p>我重点处理了多表中断后的查询一致性。事实表提交后进程失败，最新表可能还没更新。我先通过双向差集确认这个中间状态，再用发布台账保存两表快照。查询先固定已发布版本，重跑时幂等合并并重算受影响键，最后发布。两处中断都做了实验，恢复后漏行、多行和重复键均为零。</p></blockquote>
+<p><b>问“性能优化结果怎么算”时</b></p>
+<blockquote><p>我固定数据、年份和查询结果，每种 SQL 预热一次，再交替跑五次。用 Spark 事件日志统计任务输入行数和字节数，逐次核对记录数与金额，最后取中位数。原实验扫描行数从 97,073 到 45,471，降幅按一减改后除以改前计算，约为 53%。耗时受本机负载影响，单独报告。</p></blockquote>
+<p><b>问“还有哪些没做”时</b></p>
+<blockquote><p>当前验证了真实公开数据上的版本查询、增量回补、故障发布和扫描行为。下一步若部署到多人使用的集群，需要补齐统一并发控制、权限、快照保留、监控及容量验证。</p></blockquote>
+<h4>11. 先理解这些原理</h4>
+<div class="table" role="region" tabindex="0" aria-label="项目学习对照表"><table><thead><tr><th scope="col">概念</th><th scope="col">用简单的话理解</th><th scope="col">对应本项目</th></tr></thead><tbody><tr><td>Spark 与 PySpark</td><td>Spark 把计算拆成分区任务并行执行，PySpark 是用 Python 调用它的接口。Driver 安排任务，Executor 执行任务</td><td>读入申报和数值文件，连接后分组选择披露版本。本次使用 <code>local[2]</code> 本地模式</td></tr><tr><td>Shuffle</td><td>按连接键或分组键重新分配记录，会产生数据传输和读写开销</td><td>同一业务键的不同披露需要到一起排序，受影响键小时采用广播连接</td></tr><tr><td>Iceberg 快照</td><td>一次表提交生成一个可引用的表版本，元数据指向该版本使用的数据文件</td><td>发布台账保存事实表和最新表的快照编号，查询固定读取相应版本</td></tr><tr><td>Catalog</td><td>根据表名找到表的元数据入口</td><td>默认 Hadoop Catalog，另有 Hive Metastore 接入路径。Hive Metastore 负责元数据，Spark 执行计算</td></tr><tr><td>MERGE 与幂等</td><td>按业务键匹配，匹配时按规则更新，未匹配时插入。重复运行后结果保持稳定称为幂等</td><td>披露事实按申报键插入，最新表按业务键更新。已完成同哈希批次直接返回</td></tr><tr><td>分区裁剪</td><td>根据表的分区规则，先排除不可能匹配的数据文件</td><td>年份分区配合日期范围过滤，让其他年份的数据无需进入扫描</td></tr><tr><td>Airflow DAG</td><td>用有方向且无环的依赖关系安排任务。上游成功后才能执行依赖它的下游</td><td><code>stage_sec_archive → load_iceberg</code>，失败有重试，参数可指定回补季度</td></tr><tr><td>双向差集</td><td>既检查预期有而实际没有的行，也检查实际多出来的行</td><td><code>EXCEPT ALL</code> 保留重复数量的影响，核验增量和全量结果</td></tr></tbody></table></div>
+<p>按发布过程理解故障恢复。读者先固定发布版本 1 中的两表快照，写入程序再提交 Q2 事实和最新结果。如果这时失败，台账没有前移，查询入口仍读版本 1。重试补齐后，台账提交版本 2，后续查询才能读到这组新快照。直接绕过入口读当前物理表时，需要自行承担未发布数据的可见性。</p>
+<h4>12. 这次完善时实际发现的问题</h4>
+<div class="table" role="region" tabindex="0" aria-label="项目学习对照表"><table><thead><tr><th scope="col">现象或风险</th><th scope="col">如何定位</th><th scope="col">修改与验收</th></tr></thead><tbody><tr><td>性能对照只用其中一个查询的最后一次结果做参照，可能漏掉它前几次的变化</td><td>阅读 <code>warehouse/benchmark.py</code> 的结果检查，构造“首轮结果变化、末轮正常”的小型测试</td><td>改为逐次检查两种查询的记录数和金额。新测试在旧检查逻辑下失败，修改后通过。随后真实 SEC 扫描对照通过</td></tr><tr><td>新增 Spark 测试首次启动失败，Worker 与 Driver 使用的 Python 版本不同</td><td>日志显示 Worker 是系统 Python 3.9，Driver 是虚拟环境 Python 3.12</td><td>测试启动前把 <code>PYSPARK_PYTHON</code> 指向当前解释器，三项 Spark 测试通过。生产入口原本已有相应设置，本次补齐测试环境</td></tr><tr><td>历史日期边界需要统一契约并覆盖夏令时</td><td>检查 <code>utc_cutoff()</code> 和调用方，明确函数返回值</td><td>统一为纽约当地次日零点对应的 UTC 时刻，增加冬季、春季和秋季断言，并用 Spark 验证排他上界</td></tr></tbody></table></div>
+<p>本次新增的小型夹具只用于边界和回归测试。真实 SEC 核验使用已导入的两个公开季度归档，没有把夹具数据当成项目规模。新一轮五次交替测量的扫描量保持一致，耗时中位数为 0.111 秒和 0.075 秒，原实验报告继续保留。两次耗时各自对应当时的本机负载。</p><h4>关键源码摘录</h4><p>以下摘自本次本地仓库，用来对照理解实际实现。小型测试夹具与真实数据实验分别记录。</p><details class="qa"><summary>时间边界与版本选择 · warehouse/source.py</summary><pre><code>def utc_cutoff(day):
+    &quot;&quot;&quot;Return the UTC instant immediately after a calendar day in SEC local time.&quot;&quot;&quot;
+    next_day = date.fromisoformat(day) + timedelta(days=1)
+    local_cutoff = datetime.combine(next_day, time.min).replace(tzinfo=ZoneInfo(&quot;America/New_York&quot;))
+    return local_cutoff.astimezone(timezone.utc)</code></pre></details><details class="qa"><summary>按业务键选版本与历史查询 · warehouse/lakehouse.py</summary><pre><code>def latest_rows(facts):
+    from pyspark.sql import Window, functions as F
+
+    order = Window.partitionBy(*KEY).orderBy(F.desc(&quot;accepted_at&quot;), F.desc(&quot;accession&quot;))
+    return facts.withColumn(&quot;version_rank&quot;, F.row_number().over(order)).where(&quot;version_rank = 1&quot;).drop(&quot;version_rank&quot;)
+
+def as_of(spark, day, cik, tag):
+    from pyspark.sql import functions as F
+
+    cutoff = utc_cutoff(day)
+    published_facts, _, _ = published_tables(spark)
+    facts = published_facts.where(
+        (F.col(&quot;accepted_at&quot;) &lt; F.lit(cutoff)) &amp; (F.col(&quot;cik&quot;) == cik) &amp; (F.col(&quot;tag&quot;) == tag),
+    )
+    return latest_rows(facts).orderBy(F.desc(&quot;period_end&quot;), &quot;quarters&quot;)</code></pre></details><details class="qa"><summary>发布台账按快照读表 · warehouse/lakehouse.py</summary><pre><code>def published_tables(spark):
+    batches = spark.table(BATCHES)
+    publication = batches.where(&quot;publish_version IS NOT NULL&quot;).orderBy(
+        batches.publish_version.desc(),
+    ).select(*PUBLICATION_COLUMNS).take(1)
+    if not publication:
+        # Legacy ledgers record completed quarters but no snapshot IDs.
+        facts = spark.table(FACT).join(
+            batches.selectExpr(&quot;quarter AS source_quarter&quot;), &quot;source_quarter&quot;, &quot;left_semi&quot;,
+        )
+        return facts, latest_rows(facts), dict.fromkeys(PUBLICATION_COLUMNS)
+
+    info = publication[0].asDict()
+
+    def read_snapshot(table, snapshot):
+        if snapshot is None:
+            return spark.table(table).limit(0)
+        return spark.read.option(&quot;snapshot-id&quot;, str(snapshot)).table(table)
+
+    return read_snapshot(FACT, info[&quot;fact_snapshot_id&quot;]), read_snapshot(LATEST, info[&quot;latest_snapshot_id&quot;]), info</code></pre></details><details class="qa"><summary>性能对比逐次核对结果 · warehouse/benchmark.py</summary><pre><code>def validate_equivalent_results(report):
+    &quot;&quot;&quot;Reject measurements if either SQL changes result across measured runs.&quot;&quot;&quot;
+    expected = None
+    for label, result in report.items():
+        if not result[&quot;measured_runs&quot;]:
+            raise ValueError(f&quot;No measured query results for {label}&quot;)
+        for sample in result[&quot;measured_runs&quot;]:
+            actual = (sample[&quot;rows&quot;], sample[&quot;amount&quot;])
+            if expected is None:
+                expected = actual
+            elif actual != expected:
+                raise ValueError(f&quot;Equivalent query expressions produced different results in {label}&quot;)</code></pre></details><h4>真实验收记录，可离线展开</h4><details class="qa"><summary>本次 SEC 核验、发布快照和历史时点</summary><pre><code>{
+  &quot;verification&quot;: {
+    &quot;missing_from_incremental&quot;: 0,
+    &quot;extra_in_incremental&quot;: 0,
+    &quot;fact_count&quot;: 97073,
+    &quot;duplicate_fact_keys&quot;: 0,
+    &quot;completed_quarters&quot;: [
+      &quot;2025q1&quot;,
+      &quot;2025q2&quot;
+    ],
+    &quot;latest_count&quot;: 88835,
+    &quot;examples&quot;: [
+      {
+        &quot;cik&quot;: 2098,
+        &quot;tag&quot;: &quot;Assets&quot;,
+        &quot;period_end&quot;: &quot;2024-12-31&quot;,
+        &quot;quarters&quot;: 0,
+        &quot;unit&quot;: &quot;USD&quot;,
+        &quot;distinct_values&quot;: 2,
+        &quot;first_accepted_utc&quot;: &quot;2025-03-07 05:55:00&quot;,
+        &quot;last_accepted_utc&quot;: &quot;2025-05-08 04:00:00&quot;
+      },
+      {
+        &quot;cik&quot;: 11544,
+        &quot;tag&quot;: &quot;Assets&quot;,
+        &quot;period_end&quot;: &quot;2024-12-31&quot;,
+        &quot;quarters&quot;: 0,
+        &quot;unit&quot;: &quot;USD&quot;,
+        &quot;distinct_values&quot;: 2,
+        &quot;first_accepted_utc&quot;: &quot;2025-02-25 05:19:00&quot;,
+        &quot;last_accepted_utc&quot;: &quot;2025-05-03 04:12:00&quot;
+      },
+      {
+        &quot;cik&quot;: 26058,
+        &quot;tag&quot;: &quot;Assets&quot;,
+        &quot;period_end&quot;: &quot;2024-12-31&quot;,
+        &quot;quarters&quot;: 0,
+        &quot;unit&quot;: &quot;USD&quot;,
+        &quot;distinct_values&quot;: 2,
+        &quot;first_accepted_utc&quot;: &quot;2025-02-27 06:25:00&quot;,
+        &quot;last_accepted_utc&quot;: &quot;2025-05-01 01:56:00&quot;
+      },
+      {
+        &quot;cik&quot;: 26058,
+        &quot;tag&quot;: &quot;NetIncomeLoss&quot;,
+        &quot;period_end&quot;: &quot;2024-12-31&quot;,
+        &quot;quarters&quot;: 4,
+        &quot;unit&quot;: &quot;USD&quot;,
+        &quot;distinct_values&quot;: 2,
+        &quot;first_accepted_utc&quot;: &quot;2025-02-27 06:25:00&quot;,
+        &quot;last_accepted_utc&quot;: &quot;2025-05-01 01:56:00&quot;
+      }
+    ]
+  },
+  &quot;publication&quot;: {
+    &quot;publish_version&quot;: 2,
+    &quot;fact_snapshot_id&quot;: 7415367410533594948,
+    &quot;latest_snapshot_id&quot;: 871834745796099222,
+    &quot;fact_count&quot;: 97073,
+    &quot;latest_count&quot;: 88835
+  },
+  &quot;historical_queries&quot;: {
+    &quot;2025-04-30&quot;: [
+      {
+        &quot;accession&quot;: &quot;0001641172-25-000763&quot;,
+        &quot;cik&quot;: 1952853,
+        &quot;tag&quot;: &quot;RevenueFromContractWithCustomerExcludingAssessedTax&quot;,
+        &quot;period_end&quot;: &quot;2024-12-31&quot;,
+        &quot;quarters&quot;: 4,
+        &quot;unit&quot;: &quot;USD&quot;,
+        &quot;company&quot;: &quot;MASSIMO GROUP&quot;,
+        &quot;form&quot;: &quot;10-K&quot;,
+        &quot;filing_period&quot;: &quot;2024-12-31&quot;,
+        &quot;filed_date&quot;: &quot;2025-03-26&quot;,
+        &quot;accepted_at&quot;: &quot;2025-03-27 04:36:00&quot;,
+        &quot;taxonomy&quot;: &quot;us-gaap/2024&quot;,
+        &quot;amount&quot;: &quot;111209142.00000000&quot;,
+        &quot;source_quarter&quot;: &quot;2025q1&quot;,
+        &quot;archive_sha256&quot;: &quot;4386e7057cc216b6fc729d8f957998acb831d29be7b16f6d8ed0f6b1ab74eba5&quot;
+      },
+      {
+        &quot;accession&quot;: &quot;0001641172-25-000763&quot;,
+        &quot;cik&quot;: 1952853,
+        &quot;tag&quot;: &quot;RevenueFromContractWithCustomerExcludingAssessedTax&quot;,
+        &quot;period_end&quot;: &quot;2023-12-31&quot;,
+        &quot;quarters&quot;: 4,
+        &quot;unit&quot;: &quot;USD&quot;,
+        &quot;company&quot;: &quot;MASSIMO GROUP&quot;,
+        &quot;form&quot;: &quot;10-K&quot;,
+        &quot;filing_period&quot;: &quot;2024-12-31&quot;,
+        &quot;filed_date&quot;: &quot;2025-03-26&quot;,
+        &quot;accepted_at&quot;: &quot;2025-03-27 04:36:00&quot;,
+        &quot;taxonomy&quot;: &quot;us-gaap/2024&quot;,
+        &quot;amount&quot;: &quot;115037544.00000000&quot;,
+        &quot;source_quarter&quot;: &quot;2025q1&quot;,
+        &quot;archive_sha256&quot;: &quot;4386e7057cc216b6fc729d8f957998acb831d29be7b16f6d8ed0f6b1ab74eba5&quot;
+      }
+    ],
+    &quot;2025-05-31&quot;: [
+      {
+        &quot;accession&quot;: &quot;0001641172-25-011725&quot;,
+        &quot;cik&quot;: 1952853,
+        &quot;tag&quot;: &quot;RevenueFromContractWithCustomerExcludingAssessedTax&quot;,
+        &quot;period_end&quot;: &quot;2025-03-31&quot;,
+        &quot;quarters&quot;: 1,
+        &quot;unit&quot;: &quot;USD&quot;,
+        &quot;company&quot;: &quot;MASSIMO GROUP&quot;,
+        &quot;form&quot;: &quot;10-Q&quot;,
+        &quot;filing_period&quot;: &quot;2025-03-31&quot;,
+        &quot;filed_date&quot;: &quot;2025-05-20&quot;,
+        &quot;accepted_at&quot;: &quot;2025-05-21 04:21:00&quot;,
+        &quot;taxonomy&quot;: &quot;us-gaap/2024&quot;,
+        &quot;amount&quot;: &quot;14901722.00000000&quot;,
+        &quot;source_quarter&quot;: &quot;2025q2&quot;,
+        &quot;archive_sha256&quot;: &quot;81bf19bdb5606d5ee0164a8de8b7e96d5546170e42e59bcbf95b652ca83ac5d7&quot;
+      },
+      {
+        &quot;accession&quot;: &quot;0001641172-25-011711&quot;,
+        &quot;cik&quot;: 1952853,
+        &quot;tag&quot;: &quot;RevenueFromContractWithCustomerExcludingAssessedTax&quot;,
+        &quot;period_end&quot;: &quot;2024-12-31&quot;,
+        &quot;quarters&quot;: 4,
+        &quot;unit&quot;: &quot;USD&quot;,
+        &quot;company&quot;: &quot;MASSIMO GROUP&quot;,
+        &quot;form&quot;: &quot;10-K/A&quot;,
+        &quot;filing_period&quot;: &quot;2024-12-31&quot;,
+        &quot;filed_date&quot;: &quot;2025-05-20&quot;,
+        &quot;accepted_at&quot;: &quot;2025-05-21 04:06:00&quot;,
+        &quot;taxonomy&quot;: &quot;us-gaap/2024&quot;,
+        &quot;amount&quot;: &quot;109325742.00000000&quot;,
+        &quot;source_quarter&quot;: &quot;2025q2&quot;,
+        &quot;archive_sha256&quot;: &quot;81bf19bdb5606d5ee0164a8de8b7e96d5546170e42e59bcbf95b652ca83ac5d7&quot;
+      },
+      {
+        &quot;accession&quot;: &quot;0001641172-25-011725&quot;,
+        &quot;cik&quot;: 1952853,
+        &quot;tag&quot;: &quot;RevenueFromContractWithCustomerExcludingAssessedTax&quot;,
+        &quot;period_end&quot;: &quot;2024-03-31&quot;,
+        &quot;quarters&quot;: 1,
+        &quot;unit&quot;: &quot;USD&quot;,
+        &quot;company&quot;: &quot;MASSIMO GROUP&quot;,
+        &quot;form&quot;: &quot;10-Q&quot;,
+        &quot;filing_period&quot;: &quot;2025-03-31&quot;,
+        &quot;filed_date&quot;: &quot;2025-05-20&quot;,
+        &quot;accepted_at&quot;: &quot;2025-05-21 04:21:00&quot;,
+        &quot;taxonomy&quot;: &quot;us-gaap/2024&quot;,
+        &quot;amount&quot;: &quot;30151677.00000000&quot;,
+        &quot;source_quarter&quot;: &quot;2025q2&quot;,
+        &quot;archive_sha256&quot;: &quot;81bf19bdb5606d5ee0164a8de8b7e96d5546170e42e59bcbf95b652ca83ac5d7&quot;
+      },
+      {
+        &quot;accession&quot;: &quot;0001641172-25-011711&quot;,
+        &quot;cik&quot;: 1952853,
+        &quot;tag&quot;: &quot;RevenueFromContractWithCustomerExcludingAssessedTax&quot;,
+        &quot;period_end&quot;: &quot;2023-12-31&quot;,
+        &quot;quarters&quot;: 4,
+        &quot;unit&quot;: &quot;USD&quot;,
+        &quot;company&quot;: &quot;MASSIMO GROUP&quot;,
+        &quot;form&quot;: &quot;10-K/A&quot;,
+        &quot;filing_period&quot;: &quot;2024-12-31&quot;,
+        &quot;filed_date&quot;: &quot;2025-05-20&quot;,
+        &quot;accepted_at&quot;: &quot;2025-05-21 04:06:00&quot;,
+        &quot;taxonomy&quot;: &quot;us-gaap/2024&quot;,
+        &quot;amount&quot;: &quot;115037544.00000000&quot;,
+        &quot;source_quarter&quot;: &quot;2025q2&quot;,
+        &quot;archive_sha256&quot;: &quot;81bf19bdb5606d5ee0164a8de8b7e96d5546170e42e59bcbf95b652ca83ac5d7&quot;
+      }
+    ]
+  },
+  &quot;repeat_batch&quot;: {
+    &quot;quarter&quot;: &quot;2025q1&quot;,
+    &quot;status&quot;: &quot;already_ingested&quot;
+  }
+}</code></pre></details><details class="qa"><summary>两处中断故障的历史实验矩阵</summary><pre><code>{
+  &quot;dataset&quot;: {
+    &quot;q1_sha256&quot;: &quot;4386e7057cc216b6fc729d8f957998acb831d29be7b16f6d8ed0f6b1ab74eba5&quot;,
+    &quot;q2_sha256&quot;: &quot;81bf19bdb5606d5ee0164a8de8b7e96d5546170e42e59bcbf95b652ca83ac5d7&quot;,
+    &quot;description&quot;: &quot;SEC 2025 Q1 and Q2 full public archives; separate local Iceberg warehouse per failure point.&quot;
+  },
+  &quot;scenarios&quot;: [
+    {
+      &quot;interrupt_after_table_commit&quot;: &quot;facts&quot;,
+      &quot;visible_publication_before_and_during&quot;: {
+        &quot;version&quot;: 1,
+        &quot;fact_count&quot;: 50723,
+        &quot;latest_count&quot;: 49949
+      },
+      &quot;as_of_revenue_before_and_during_usd&quot;: &quot;111209142&quot;,
+      &quot;physical_verification_during&quot;: {
+        &quot;missing_from_incremental&quot;: 45353,
+        &quot;extra_in_incremental&quot;: 6467,
+        &quot;duplicate_fact_keys&quot;: 0
+      },
+      &quot;after_retry&quot;: {
+        &quot;publish_version&quot;: 2,
+        &quot;fact_count&quot;: 97073,
+        &quot;latest_count&quot;: 88835,
+        &quot;verification_differences&quot;: 0,
+        &quot;q2_revision_revenue_usd&quot;: &quot;109325742&quot;
+      }
+    },
+    {
+      &quot;interrupt_after_table_commit&quot;: &quot;latest&quot;,
+      &quot;visible_publication_before_and_during&quot;: {
+        &quot;version&quot;: 1,
+        &quot;fact_count&quot;: 50723,
+        &quot;latest_count&quot;: 49949
+      },
+      &quot;as_of_revenue_before_and_during_usd&quot;: &quot;111209142&quot;,
+      &quot;physical_verification_during&quot;: {
+        &quot;missing_from_incremental&quot;: 0,
+        &quot;extra_in_incremental&quot;: 0,
+        &quot;duplicate_fact_keys&quot;: 0
+      },
+      &quot;after_retry&quot;: {
+        &quot;publish_version&quot;: 2,
+        &quot;fact_count&quot;: 97073,
+        &quot;latest_count&quot;: 88835,
+        &quot;verification_differences&quot;: 0,
+        &quot;q2_revision_revenue_usd&quot;: &quot;109325742&quot;
+      }
+    }
+  ]
+}</code></pre></details><details class="qa"><summary>本次重复测量摘要，完整五次测量保留在仓库证据</summary><pre><code>{
+  &quot;computed_year&quot;: {
+    &quot;rows&quot;: 45471,
+    &quot;amount&quot;: &quot;209671226282534.00000000&quot;,
+    &quot;warmup_runs&quot;: 1,
+    &quot;median_input_records&quot;: 97073,
+    &quot;median_input_bytes&quot;: 1235839,
+    &quot;median_elapsed_seconds&quot;: 0.111
+  },
+  &quot;date_range&quot;: {
+    &quot;rows&quot;: 45471,
+    &quot;amount&quot;: &quot;209671226282534.00000000&quot;,
+    &quot;warmup_runs&quot;: 1,
+    &quot;median_input_records&quot;: 45471,
+    &quot;median_input_bytes&quot;: 482462,
+    &quot;median_elapsed_seconds&quot;: 0.075
+  }
+}</code></pre></details></article><article id="realtime" class="project"><p class="article-kicker">04.03 / MORE PROJECTS</p><h3>个人项目｜Azure LLM 推理流量回放与故障恢复</h3><div class="article-tools"><button type="button" data-details-action="expand">展开本节</button><button type="button" data-details-action="collapse">收起本节</button></div><p class="note">本节更新于 2026-12-16。按业务问题 → 链路 → 数据粒度 → 实现 → 难点 → 面试表达阅读。下方内嵌源码和公开数据验收证据，可离线查看。</p><h4>1. 业务问题与目标</h4>
+<p>实时指标需要及时统计请求量和 Token 用量，但流数据会有重复、乱序和迟到。任务也可能在写出窗口结果后故障。如果只依赖“任务状态显示成功”，无法证明有没有漏算或重复统计。</p>
+<p>项目使用 Azure 发布的真实 LLM 推理请求记录，搭建 Kafka 到 PyFlink 的本地实时链路，主动注入重复、迟到、处理延迟和任务失败，再用 Spark 从同一份源数据独立重算并对账。</p>
+<h4>2. 数据如何流转</h4>
+<figure><figcaption>沿数据流理解每个环节</figcaption><ol class="flow"><li><b>Azure 请求 CSV</b><span>真实时间和 Token 数</span></li><li><b>Python 回放</b><span>稳定事件 ID</span></li><li><b>Kafka</b><span>分区保存变更事件</span></li><li><b>PyFlink</b><span>事件时间窗口计算</span></li><li><b>SQLite</b><span>完整窗口值覆盖写入</span></li></ol><p>Flink 内部用 RocksDB 管理状态，Checkpoint 保存恢复位置。Spark 从源 CSV 独立重算，再与窗口结果对账。</p></figure>
+<div class="table" role="region" tabindex="0" aria-label="项目学习对照表"><table><thead><tr><th scope="col">组件</th><th scope="col">在项目中的职责</th></tr></thead><tbody><tr><td>Python Replay</td><td>解析 UTC 时间和 Token 字段，按数据版本与行号生成稳定事件 ID，向 Kafka 回放。可注入重复和迟到事件</td></tr><tr><td>Kafka</td><td>通过 Topic 和分区缓冲事件并支持并行读取。实验按事件 ID 作为消息键，记录各分区末端和消费组提交位点</td></tr><tr><td>PyFlink</td><td>消费 Kafka，按事件时间分配分钟窗口，去重并累计请求数和 Token 数</td></tr><tr><td>Watermark</td><td>根据允许乱序时间估计事件时间进度，驱动事件时间定时器关闭窗口</td></tr><tr><td>RocksDB 状态后端</td><td>保存 Flink 的键控状态，例如窗口内已处理事件 ID 和统计累加值</td></tr><tr><td>Checkpoint</td><td>定期保存 Flink 状态和 Kafka Source 位点，任务失败后恢复并从相应位置继续处理</td></tr><tr><td>SQLite</td><td>本地实验结果接收端，用窗口起始时间作主键执行 UPSERT，并额外记录实际提交次数</td></tr><tr><td>Spark</td><td>从原始 CSV 重新计算窗口结果，作为独立基线，发现差异后可以幂等覆盖窗口结果</td></tr></tbody></table></div>
+<p>当前实现的窗口是一分钟。Watermark 乱序容忍时间默认 10 秒，Checkpoint 默认每秒触发一次。Redis、FastAPI 和 Streamlit 不属于这个仓库当前运行链路，面试介绍本项目时不要把它们混进技术栈。</p>
+<h4>3. 事件如何变成窗口结果</h4>
+<ol><li>读取 CSV 的事件时间、输入 Token 和输出 Token。事件 ID 由固定数据集标识和源文件行号组成，重复回放仍能识别为同一个事件。</li><li>Python Producer 把事件发到 Kafka。消息键使用事件 ID，方便 Kafka 根据键分配分区。多分区实验会为每个分区发送关窗控制事件。</li><li>Flink 将事件时间转成 UTC 毫秒，按所属分钟窗口分组。MapState 保存窗口内见过的事件 ID，重复事件不再计入统计。ValueState 保存请求量和 Token 累计值。</li><li>Watermark 到达窗口结束时，Flink 触发事件时间定时器并输出该窗口的绝对统计值。窗口结束后清理对应键控状态。</li><li>如果事件到达时窗口已经越过 Watermark，Flink 将其送入侧输出流，写入迟到事件表，不静默丢掉。</li><li>Spark 从原始 CSV 按同一窗口重新聚合。对比窗口键和三个指标，只有存在差异的窗口才按完整值进行 UPSERT 修复。</li></ol>
+<h4>4. 关键难点与解决方式</h4>
+<h5>难点 A｜Checkpoint 恢复不能撤销外部数据库写入</h5>
+<p><b>故障设计</b>　等 Flink Checkpoint 保存首窗口处理位置后，发送关窗控制事件。SQLite 成功提交窗口结果后，程序主动抛错。</p>
+<p><b>为什么会重复</b>　Flink 恢复 Checkpoint 时会恢复 Kafka 读取位置和 RocksDB 状态。关窗消息会再次处理，但 SQLite 的提交不在 Flink Checkpoint 事务里，所以先前已提交的窗口结果不会回滚。</p>
+<p><b>解决方式</b>　窗口起始时间作为结果主键，写入整个窗口的请求数和 Token 绝对值时执行 UPSERT。这样同一窗口被重放时，最终表仍只保留一行。另用 <code>window_writes</code> 单独记录提交次数，证明重复写确实发生过。</p>
+<p><b>验证</b>　8,496 条输入的单分区实验恢复到 Checkpoint 1，关窗消息位点为 1,537，6 个窗口与 Spark 一致。另一次 20,716 条输入、4 分区实验按四个分区各自的位点核对，15 个窗口与 Spark 一致。两次实验的首窗口均实际提交两次，结果表均只保留一行。</p>
+<p><b>准确边界</b>　这证明 Flink 状态恢复与结果幂等，不证明 SQLite sink 和 Kafka source 组成端到端 Exactly-once 事务。</p>
+<h5>难点 B｜重复事件与恢复重放是两种重复</h5>
+<p>同一条业务事件可能被 Producer 额外投递一次。MapState 按事件 ID 去重，避免一个窗口把它累计两遍。另一个场景是 Flink 从 Checkpoint 恢复，整个窗口输出再次写入。窗口主键 UPSERT 处理后者。两种保护发生在不同层，不能把它们都叫作 Kafka 去重。</p>
+<h5>难点 C｜迟到事件不能只“丢掉”或盲目重跑全部数据</h5>
+<p>已经关闭的窗口收到事件时，侧输出保留其 ID、时间和 Token 数。Spark 从原始输入重算完整窗口，按窗口键核对。只有不同的窗口才写回完整统计值。重复执行修复后，第二次修改数为零，结果仍和 Spark 一致。</p>
+<h5>难点 D｜Kafka 积压和 Flink 背压不是同一个指标</h5>
+<p>Kafka lag 用各分区末端位点减去消费组已提交位点估算积压。Flink 背压根据算子受下游阻塞情况观察。Checkpoint 提交频率会影响已提交位点，所以不能只看 lag 就断定是背压。</p>
+<p>实验在转换算子注入每条 2 毫秒延迟。8,496 条样本的正常和减速实验追平时间分别为 10.67 秒和 23.36 秒，峰值背压观测分别为 62 和 846 毫秒/秒。要结合算子 busy/backpressure、各分区位点和 Checkpoint 时间线判断瓶颈。</p>
+<h4>5. 实验结果和边界</h4>
+<div class="table" role="region" tabindex="0" aria-label="项目学习对照表"><table><thead><tr><th scope="col">验证内容</th><th scope="col">输入和现象</th><th scope="col">验收结果</th></tr></thead><tbody><tr><td>重复与正常回放</td><td>8,496 条完整请求，6 个分钟窗口</td><td>请求数及 Token 汇总与 Spark 基线一致</td></tr><tr><td>迟到修复</td><td>一条事件在其窗口关闭后到达</td><td>迟到事件被侧输出，修复一个差异窗口，复跑修复后改动数为 0</td></tr><tr><td>多分区故障恢复</td><td>20,716 条请求、4 个 Kafka 分区、4 个 Flink 并行任务、15 个窗口</td><td>核对每个分区位点与恢复 Checkpoint。窗口重写两次，最终数据与 Spark 一致</td></tr><tr><td>并行度对照</td><td>每条事件注入 2 毫秒延迟，1 路对比 4 路</td><td>本机单次实验追平时间为 55.05 秒和 15.94 秒，15 个窗口结果一致</td></tr></tbody></table></div>
+<p>项目在本机以 Kafka、Flink、Spark 和 SQLite 复现。以上耗时是本机单次实验观察值，受机器资源和当时运行状态影响，不能当成生产性能承诺。SQLite 是演示接收端，也没有跨系统事务能力。</p>
+<h4>6. 面试口述模板</h4>
+<blockquote><p>我做了一个基于 Azure 公开请求数据的实时回放项目，关注重复、迟到和任务故障时的统计正确性。Python 生成稳定事件 ID 并写 Kafka，PyFlink 按事件时间统计每分钟请求量和 Token，Watermark 负责推进窗口，Checkpoint 保存状态和 Kafka 位点。因为本地 SQLite 不参加 Flink 事务，我用窗口主键 UPSERT 保证重复输出后的最终结果稳定。迟到数据由侧输出保留，Spark 从原始 CSV 重算并按窗口修复。最后通过主动故障、位点核对和逐窗口对账验证结果。</p></blockquote>
+<h4>7. 常见追问和简短回答</h4>
+<div class="table" role="region" tabindex="0" aria-label="项目学习对照表"><table><thead><tr><th scope="col">追问</th><th scope="col">回答要点</th></tr></thead><tbody><tr><td>Checkpoint 保存什么？</td><td>Flink 算子状态和可恢复的 Source 位点。恢复后从一致的状态继续处理。</td></tr><tr><td>Watermark 是什么？</td><td>是事件时间进度的估计，用来判断窗口何时可以触发。它不等同于处理时间，也不能让任意迟到数据自动进入已关闭窗口。</td></tr><tr><td>RocksDB 在这里干什么？</td><td>Flink 用它管理键控状态，使事件 ID 集合和窗口累计值可以保存并纳入 Checkpoint。它不是结果查询数据库。</td></tr><tr><td>为什么 Kafka lag 上升不一定是背压？</td><td>lag 由写入与消费进度差产生，Checkpoint 提交频率等也会影响。需要同时看 Flink 算子背压和分区位点。</td></tr><tr><td>如何证明窗口结果没有漏？</td><td>对照源 CSV 和 Spark 独立重算，按每个窗口比较请求量、输入 Token 和输出 Token，并检查每个分区是否追到目标位点。</td></tr><tr><td>4 路比 1 路一定更快吗？</td><td>不一定。实验显示这台机器、这份输入和指定延迟下的单次结果。真实环境还要看数据分布、资源、序列化和下游能力。</td></tr></tbody></table></div>
+<h4>8. 沿源码读一遍</h4>
+<div class="table" role="region" tabindex="0" aria-label="项目学习对照表"><table><thead><tr><th scope="col">阅读顺序</th><th scope="col">源码入口</th><th scope="col">先看懂什么</th></tr></thead><tbody><tr><td>1</td><td><code>stream/replay.py</code> 的 <code>parse_record()</code>、<code>read_events()</code></td><td>从真实 CSV 得到稳定事件 ID、UTC 毫秒时间及两个 Token 字段</td></tr><tr><td>2</td><td><code>stream/demo.py</code> 的 <code>publish()</code>、<code>publish_end()</code></td><td>事件怎样写 Kafka，每个分区为什么都需要关窗控制事件</td></tr><tr><td>3</td><td><code>stream/flink_job.py</code> 的 <code>MinuteAggregation</code></td><td>如何按分钟 key 保存去重集合和累计值，如何注册定时器与侧输出迟到事件</td></tr><tr><td>4</td><td>同文件的 <code>ResultWriter</code></td><td>窗口提交后怎样主动失败，为什么失败标记保证只注入一次故障</td></tr><tr><td>5</td><td><code>stream/store.py</code></td><td>窗口完整值 UPSERT 与写入计数如何在同一个 SQLite 事务提交</td></tr><tr><td>6</td><td><code>stream/demo.py</code> 的 <code>read_sample()</code>、<code>run_experiment()</code></td><td>从 Flink REST 和 Kafka 取指标，先等待逐分区 Checkpoint 提交，再制造恢复边界</td></tr><tr><td>7</td><td><code>stream/reconcile.py</code></td><td>Spark 独立重算、比较差异、停止实时作业后只修复差异窗口</td></tr></tbody></table></div>
+<p>一分钟窗口包含该分钟开始时间，排除下一分钟开始时间。例如 10:00:05 和 10:00:59 属于同一窗口，10:01:00 属于下一个窗口。各输入分区的事件时间进度均推进后，全局 Watermark 才能触发窗口。故障实验会给每个分区发送控制事件，避免某个分区停在旧时间导致窗口一直不关闭。</p>
+<h4>9. 更深入的设计取舍</h4>
+<ul><li><b>一分钟 key 的限制。</b> 当前按分钟聚合，同一分钟的所有事件最终进入一个聚合 key。四路并行主要缓解上游注入的缓慢转换，不能据此宣称解决了热点聚合。更大规模可考虑按分钟和事件 ID 哈希先局部聚合，再合并分钟结果，仍需验证去重和迟到语义。</li><li><b>去重需要稳定身份。</b> 当前 ID 来自固定源数据版本和行号，因此同一输入可重复识别。如果文件重排或换版本，需要显式更换来源标识或使用源系统请求 ID。</li><li><b>去重状态有范围。</b> MapState 随窗口关闭清理，清理前的状态规模与窗口请求数相关。窗口关闭后的同 ID 事件进入迟到处理路径，长期全局去重没有纳入当前实现。</li><li><b>幂等不解决任意覆盖顺序。</b> 相同窗口写相同绝对值时结果稳定。如果旧输出晚于修复结果到达，仍可能覆盖新值。当前先停实时作业再修复，生产中还需结果版本或条件更新来约束覆盖顺序。</li><li><b>Watermark 不等于等待固定十秒。</b> 它依赖已看到的事件时间。输入停止且进度不前移时，即使墙上时钟过了十秒，窗口也不一定关闭。实验显式发送控制事件推进进度。</li><li><b>为什么用 SQLite。</b> 便于在单机查到窗口结果、写入次数和迟到明细。多节点部署需要替换为各节点可访问的接收端，并重新验证写入语义和恢复行为。</li><li><b>与 AI 的关系。</b> 输入来自真实模型推理请求，项目研究请求量和 Token 负载的数据处理、正确性与恢复。模型训练和推理服务部署没有纳入实现范围。</li></ul>
+<h4>10. 实际遇到的恢复障碍</h4>
+<p>Python 进程模式的恢复日志出现过 MapState 序列化器重复注册异常。先核对失败栈和 Checkpoint 恢复位置，再用相同输入对照进程模式和线程模式。线程模式的对照组恢复成功并通过 Spark 对账，当前默认采用线程模式。日志能支持定位到状态恢复路径，Flink 内部触发条件仍待进一步确认，面试时不要说已经彻底修复了框架问题。证据见异常摘录和恢复对照。</p>
+<p><b>问“怎么证明故障真的发生过”时</b></p>
+<blockquote><p>我把故障注入放在 SQLite 提交之后，保存失败标记，并用 Flink REST 记录恢复的 Checkpoint。验收同时核对每个 Kafka 分区的边界位点、窗口实际写入次数和 Spark 独立重算结果。首窗口写了两次，最终结果只留一行，证明恢复重放发生过，也验证了窗口幂等写入。</p></blockquote>
+<p><b>问“为什么要 Spark 再算一次”时</b></p>
+<blockquote><p>任务运行成功只能说明程序没有继续报错。Spark 直接从原始 CSV 独立计算同样的分钟指标，再逐窗口比较请求量和两个 Token 汇总，能发现流作业漏算、重复和迟到造成的差异。</p></blockquote>
+<p><b>问“迟到怎么补”时</b></p>
+<blockquote><p>先保留侧输出迟到明细，再停实时作业，Spark 从原始 CSV 重算完整窗口。只覆盖对账有差异的窗口，之后重新核验，再执行一次补算确认修改数为零。</p></blockquote>
+<h4>11. 把状态、位点和结果分开理解</h4>
+<div class="table" role="region" tabindex="0" aria-label="项目学习对照表"><table><thead><tr><th scope="col">概念</th><th scope="col">简单解释</th><th scope="col">本项目怎么用</th></tr></thead><tbody><tr><td>Topic、Partition、Offset</td><td>Topic 组织一类消息，分区提供并行日志，每条记录有分区内的位置编号</td><td>四分区恢复逐个核对位置。多个分区的位点总和只能作辅助统计</td></tr><tr><td>事件时间</td><td>事情实际发生的时间，由记录携带</td><td>根据 Azure 原始请求时间决定属于哪一分钟</td></tr><tr><td>Watermark</td><td>对已经处理到的事件时间进度作估计</td><td>配置十秒乱序容忍，根据输入时间推进窗口，关闭后收到的记录进入迟到侧输出</td></tr><tr><td>MapState、ValueState</td><td>Flink 按 key 保存的状态。MapState 放键值集合，ValueState 放一个值</td><td>每分钟已见事件 ID 放 MapState，请求量和 Token 累计值放 ValueState</td></tr><tr><td>RocksDB</td><td>Flink 可使用的嵌入式状态后端</td><td>管理这些键控状态。Checkpoint 文件保存到单独配置的持久目录</td></tr><tr><td>Checkpoint</td><td>把算子状态与 Source 读取位置协调保存成可恢复的一致状态</td><td>自动失败恢复后，读取位置和窗口累计状态一起回到最近成功的检查点</td></tr><tr><td>结果幂等</td><td>同一个窗口完整结果写入多次，最终表仍保留相同值</td><td>SQLite 按窗口起点 UPSERT，提交次数另记，便于证明真实重放</td></tr><tr><td>积压与背压</td><td>积压表示待消费消息的数量，背压表示上游发送因下游能力受阻</td><td>同看 Kafka 逐分区 lag、算子 busy/backpressure 和 Checkpoint 时间线</td></tr></tbody></table></div>
+<p>用一个教学例子理解恢复。Checkpoint 保存某分钟累计 100 条请求及对应读取位置。之后窗口输出 100 并写库成功，任务随即失败。恢复后还可能再次输出 100。结果表按窗口键覆盖完整值，最终为 100。若每次都向已有结果加 100，就可能得到 200。该例子的数字用于说明原理，真实实验通过 <code>window_writes</code> 记录重复提交。</p>
+<h4>12. 本轮真实复跑怎样验收</h4>
+<ol><li>使用同一官方文件前 20,716 条完整请求，设置四个 Kafka 分区和四路 Flink 并行度。</li><li>首窗口关窗前，核对 Checkpoint 1 已保存的分区边界分别为 384、384、384、385。1537 是四个位置的总和，各分区都需要单独核对。</li><li>SQLite 提交首窗口后主动失败。REST 记录恢复 Checkpoint 1，首窗口实际提交两次，最终只保留一行。</li><li>四个分区最终提交位点全部追平。Spark 从源 CSV 重算的 15 个窗口与实际结果逐项一致。</li><li>另用 8,496 条真实请求注入一条迟到事件。修复前首窗口为 1,536 条，完整基线为 1,537 条。首次补算修改一个窗口，修复后差异为零，再次补算修改零个窗口。</li></ol>
+<p>恢复实验包含主动失败和重启等待，不能把该耗时与纯并行度对照直接计算优化幅度。当前 CI 只配置普通单测和 Spark 集成测试，Kafka/Flink 故障实验仍通过本地命令运行。</p><h4>关键源码摘录</h4><p>以下摘自本次本地仓库，用来对照理解实际实现。小型测试夹具与真实数据实验分别记录。</p><details class="qa"><summary>按分钟维护去重集合、累计值和定时器 · stream/flink_job.py</summary><pre><code>class MinuteAggregation(KeyedProcessFunction):
+    def open(self, context: RuntimeContext):
+        self.ids = context.get_map_state(MapStateDescriptor(&quot;seen-requests&quot;, Types.STRING(), Types.BOOLEAN()))
+        self.totals = context.get_state(ValueStateDescriptor(
+            &quot;window-totals&quot;, Types.TUPLE([Types.LONG(), Types.LONG(), Types.LONG()]),
+        ))
+
+    def process_element(self, value, ctx):
+        event = json.loads(value)
+        if event.get(&quot;control&quot;):
+            return
+        window = minute_start(event[&quot;event_ms&quot;])
+        closes_at = window + MINUTE_MS - 1
+        if ctx.timer_service().current_watermark() &gt;= closes_at:
+            yield LATE, value
+            return
+        if self.ids.contains(event[&quot;event_id&quot;]):
+            return
+        self.ids.put(event[&quot;event_id&quot;], True)
+        requests, input_tokens, output_tokens = self.totals.value() or (0, 0, 0)
+        self.totals.update((requests + 1, input_tokens + event[&quot;input_tokens&quot;], output_tokens + event[&quot;output_tokens&quot;]))
+        ctx.timer_service().register_event_time_timer(closes_at)
+
+    def on_timer(self, timestamp, ctx):
+        requests, input_tokens, output_tokens = self.totals.value()
+        yield json.dumps({
+            &quot;window_ms&quot;: timestamp - MINUTE_MS + 1, &quot;requests&quot;: requests,
+            &quot;input_tokens&quot;: input_tokens, &quot;output_tokens&quot;: output_tokens,
+        })
+        self.totals.clear()
+        self.ids.clear()</code></pre></details><details class="qa"><summary>完整窗口值与重复提交次数共同写入 · stream/store.py</summary><pre><code>def replace_window(conn, window_ms, requests, input_tokens, output_tokens):
+    conn.execute(&quot;&quot;&quot;
+        INSERT INTO windows VALUES (?, ?, ?, ?)
+        ON CONFLICT(window_ms) DO UPDATE SET requests=excluded.requests,
+          input_tokens=excluded.input_tokens, output_tokens=excluded.output_tokens
+    &quot;&quot;&quot;, (window_ms, requests, input_tokens, output_tokens))
+
+def write_stream_window(conn, window_ms, requests, input_tokens, output_tokens):
+    &quot;&quot;&quot;Record each sink commit and replace the complete window in one transaction.&quot;&quot;&quot;
+    replace_window(conn, window_ms, requests, input_tokens, output_tokens)
+    conn.execute(&quot;&quot;&quot;
+        INSERT INTO window_writes VALUES (?, 1)
+        ON CONFLICT(window_ms) DO UPDATE SET writes=window_writes.writes+1
+    &quot;&quot;&quot;, (window_ms,))</code></pre></details><details class="qa"><summary>逐分区确认消费边界 · stream/demo.py</summary><pre><code>def offsets_at_target(sample, target_offsets):
+    committed = {
+        row[&quot;partition&quot;]: row[&quot;committed&quot;]
+        for row in sample[&quot;partition_offsets&quot;]
+    }
+    return all(committed.get(row[&quot;partition&quot;]) == row[&quot;end&quot;] for row in target_offsets)</code></pre></details><h4>真实验收记录，可离线展开</h4><details class="qa"><summary>本次四分区恢复和 Spark 对账</summary><pre><code>{
+  &quot;experiment&quot;: {
+    &quot;mode&quot;: &quot;recovery&quot;,
+    &quot;topic&quot;: &quot;portfolio-recovery-1797398158047429000&quot;,
+    &quot;python_mode&quot;: &quot;thread&quot;,
+    &quot;source_events&quot;: 20716,
+    &quot;partitions&quot;: 4,
+    &quot;flink_parallelism&quot;: 4,
+    &quot;injected_delay_ms&quot;: 0,
+    &quot;publish_to_checkpoint_drain_seconds&quot;: 46.83,
+    &quot;source_events_per_drain_second&quot;: 442.4,
+    &quot;final_partition_offsets&quot;: [
+      {
+        &quot;partition&quot;: 0,
+        &quot;end&quot;: 5180,
+        &quot;committed&quot;: 5180,
+        &quot;lag&quot;: 0
+      },
+      {
+        &quot;partition&quot;: 1,
+        &quot;end&quot;: 5181,
+        &quot;committed&quot;: 5181,
+        &quot;lag&quot;: 0
+      },
+      {
+        &quot;partition&quot;: 2,
+        &quot;end&quot;: 5181,
+        &quot;committed&quot;: 5181,
+        &quot;lag&quot;: 0
+      },
+      {
+        &quot;partition&quot;: 3,
+        &quot;end&quot;: 5182,
+        &quot;committed&quot;: 5182,
+        &quot;lag&quot;: 0
+      }
+    ],
+    &quot;peak_committed_lag&quot;: 19187,
+    &quot;peak_backpressure_ms_per_second&quot;: 88.0,
+    &quot;restored_checkpoints&quot;: 1,
+    &quot;running_observed_seconds_after_failure&quot;: 4.07,
+    &quot;windows&quot;: 15,
+    &quot;late_events&quot;: 0,
+    &quot;failure&quot;: {
+      &quot;failed_at_epoch&quot;: 1797398189.2832792,
+      &quot;committed_window&quot;: {
+        &quot;window_ms&quot;: 1715299200000,
+        &quot;requests&quot;: 1537,
+        &quot;input_tokens&quot;: 3671963,
+        &quot;output_tokens&quot;: 34817
+      }
+    },
+    &quot;replay_boundary&quot;: {
+      &quot;checkpoint_before_close&quot;: 1,
+      &quot;checkpoint_kafka_offset&quot;: 1537,
+      &quot;checkpoint_partition_offsets&quot;: [
+        {
+          &quot;partition&quot;: 0,
+          &quot;end&quot;: 384
+        },
+        {
+          &quot;partition&quot;: 1,
+          &quot;end&quot;: 384
+        },
+        {
+          &quot;partition&quot;: 2,
+          &quot;end&quot;: 384
+        },
+        {
+          &quot;partition&quot;: 3,
+          &quot;end&quot;: 385
+        }
+      ],
+      &quot;window_closing_control_offsets&quot;: [
+        {
+          &quot;partition&quot;: 0,
+          &quot;end&quot;: 384
+        },
+        {
+          &quot;partition&quot;: 1,
+          &quot;end&quot;: 384
+        },
+        {
+          &quot;partition&quot;: 2,
+          &quot;end&quot;: 384
+        },
+        {
+          &quot;partition&quot;: 3,
+          &quot;end&quot;: 385
+        }
+      ],
+      &quot;window_closing_control_offset&quot;: 1537,
+      &quot;restored_checkpoint&quot;: 1,
+      &quot;latest_completed_checkpoint_at_observation&quot;: 1,
+      &quot;window_ms&quot;: 1715299200000,
+      &quot;sink_commits_for_window&quot;: 2
+    }
+  },
+  &quot;reconciliation&quot;: {
+    &quot;before_repair&quot;: {
+      &quot;source_requests&quot;: 20716,
+      &quot;expected_windows&quot;: 15,
+      &quot;differences&quot;: [],
+      &quot;late_events&quot;: 0,
+      &quot;repaired_windows&quot;: 0
+    }
+  }
+}</code></pre></details><details class="qa"><summary>本次迟到补算和再次补算</summary><pre><code>{
+  &quot;before_repair&quot;: {
+    &quot;source_requests&quot;: 8496,
+    &quot;expected_windows&quot;: 6,
+    &quot;differences&quot;: [
+      {
+        &quot;window_ms&quot;: 1715299200000,
+        &quot;expected&quot;: [
+          1537,
+          3671963,
+          34817
+        ],
+        &quot;actual&quot;: [
+          1536,
+          3669801,
+          34812
+        ]
+      }
+    ],
+    &quot;late_events&quot;: 1,
+    &quot;repaired_windows&quot;: 0
+  },
+  &quot;repair&quot;: {
+    &quot;source_requests&quot;: 8496,
+    &quot;expected_windows&quot;: 6,
+    &quot;differences&quot;: [
+      {
+        &quot;window_ms&quot;: 1715299200000,
+        &quot;expected&quot;: [
+          1537,
+          3671963,
+          34817
+        ],
+        &quot;actual&quot;: [
+          1536,
+          3669801,
+          34812
+        ]
+      }
+    ],
+    &quot;late_events&quot;: 1,
+    &quot;repaired_windows&quot;: 1
+  },
+  &quot;after_repair&quot;: {
+    &quot;source_requests&quot;: 8496,
+    &quot;expected_windows&quot;: 6,
+    &quot;differences&quot;: [],
+    &quot;late_events&quot;: 1,
+    &quot;repaired_windows&quot;: 0
+  },
+  &quot;repair_repeat&quot;: {
+    &quot;source_requests&quot;: 8496,
+    &quot;expected_windows&quot;: 6,
+    &quot;differences&quot;: [],
+    &quot;late_events&quot;: 1,
+    &quot;repaired_windows&quot;: 0
+  }
+}</code></pre></details><details class="qa"><summary>并行度对照原始记录</summary><pre><code>{
+  &quot;timing&quot;: &quot;Local single runs from first publish to checkpoint-confirmed Kafka offset catch-up, including checkpoint timing.&quot;,
+  &quot;samples&quot;: [
+    {
+      &quot;source&quot;: {
+        &quot;source&quot;: &quot;https://github.com/Azure/AzurePublicDataset/releases/download/dataset-llm-2024/AzureLLMInferenceTrace_code_1week.csv&quot;,
+        &quot;official_release_asset_id&quot;: 436400338,
+        &quot;http_byte_range&quot;: [
+          0,
+          349999
+        ],
+        &quot;response_sha256&quot;: &quot;4d9305e1a03061a0c0b1e6181d77ccfd6113732431279c9e87dfd6b72fd4ab5c&quot;,
+        &quot;csv_sha256&quot;: &quot;60e5107dd12cc10f634a359b137ead43ed75234dcb2b3e1bbb39c0386a93a5fe&quot;,
+        &quot;matches_previous_cache&quot;: true,
+        &quot;complete_records&quot;: 8496,
+        &quot;first_event_timestamp&quot;: &quot;2024-05-10 00:00:00.009930+00:00&quot;,
+        &quot;last_event_timestamp&quot;: &quot;2024-05-10 00:05:48.507233+00:00&quot;,
+        &quot;source_input_tokens&quot;: 20454938,
+        &quot;source_output_tokens&quot;: 217837
+      },
+      &quot;runs&quot;: [
+        {
+          &quot;source_events&quot;: 8496,
+          &quot;partitions&quot;: 1,
+          &quot;flink_parallelism&quot;: 1,
+          &quot;injected_delay_ms&quot;: 2,
+          &quot;publish_to_checkpoint_drain_seconds&quot;: 25.21,
+          &quot;source_events_per_drain_second&quot;: 337.0,
+          &quot;final_partition_offsets&quot;: [
+            {
+              &quot;partition&quot;: 0,
+              &quot;end&quot;: 8497,
+              &quot;committed&quot;: 8497,
+              &quot;lag&quot;: 0
+            }
+          ],
+          &quot;windows&quot;: 6,
+          &quot;spark_window_differences&quot;: 0
+        },
+        {
+          &quot;source_events&quot;: 8496,
+          &quot;partitions&quot;: 4,
+          &quot;flink_parallelism&quot;: 4,
+          &quot;injected_delay_ms&quot;: 2,
+          &quot;publish_to_checkpoint_drain_seconds&quot;: 10.64,
+          &quot;source_events_per_drain_second&quot;: 798.6,
+          &quot;final_partition_offsets&quot;: [
+            {
+              &quot;partition&quot;: 0,
+              &quot;end&quot;: 2124,
+              &quot;committed&quot;: 2124,
+              &quot;lag&quot;: 0
+            },
+            {
+              &quot;partition&quot;: 1,
+              &quot;end&quot;: 2125,
+              &quot;committed&quot;: 2125,
+              &quot;lag&quot;: 0
+            },
+            {
+              &quot;partition&quot;: 2,
+              &quot;end&quot;: 2124,
+              &quot;committed&quot;: 2124,
+              &quot;lag&quot;: 0
+            },
+            {
+              &quot;partition&quot;: 3,
+              &quot;end&quot;: 2127,
+              &quot;committed&quot;: 2127,
+              &quot;lag&quot;: 0
+            }
+          ],
+          &quot;windows&quot;: 6,
+          &quot;spark_window_differences&quot;: 0
+        }
+      ]
+    },
+    {
+      &quot;source&quot;: {
+        &quot;official_release_asset_id&quot;: 436400338,
+        &quot;http_response_range&quot;: [
+          0,
+          4194303
+        ],
+        &quot;csv_byte_range&quot;: [
+          0,
+          853306
+        ],
+        &quot;csv_sha256&quot;: &quot;711d7df3fd54f7143bf8a588c7e4d1369378c17a5c6a6d9388aa594dded6766b&quot;,
+        &quot;complete_records&quot;: 20716
+      },
+      &quot;runs&quot;: [
+        {
+          &quot;source_events&quot;: 20716,
+          &quot;partitions&quot;: 1,
+          &quot;flink_parallelism&quot;: 1,
+          &quot;injected_delay_ms&quot;: 2.0,
+          &quot;publish_to_checkpoint_drain_seconds&quot;: 55.05,
+          &quot;source_events_per_drain_second&quot;: 376.3,
+          &quot;final_partition_offsets&quot;: [
+            {
+              &quot;partition&quot;: 0,
+              &quot;end&quot;: 20717,
+              &quot;committed&quot;: 20717,
+              &quot;lag&quot;: 0
+            }
+          ],
+          &quot;windows&quot;: 15,
+          &quot;spark_window_differences&quot;: 0
+        },
+        {
+          &quot;source_events&quot;: 20716,
+          &quot;partitions&quot;: 4,
+          &quot;flink_parallelism&quot;: 4,
+          &quot;injected_delay_ms&quot;: 2.0,
+          &quot;publish_to_checkpoint_drain_seconds&quot;: 15.94,
+          &quot;source_events_per_drain_second&quot;: 1299.8,
+          &quot;final_partition_offsets&quot;: [
+            {
+              &quot;partition&quot;: 0,
+              &quot;end&quot;: 5179,
+              &quot;committed&quot;: 5179,
+              &quot;lag&quot;: 0
+            },
+            {
+              &quot;partition&quot;: 1,
+              &quot;end&quot;: 5180,
+              &quot;committed&quot;: 5180,
+              &quot;lag&quot;: 0
+            },
+            {
+              &quot;partition&quot;: 2,
+              &quot;end&quot;: 5180,
+              &quot;committed&quot;: 5180,
+              &quot;lag&quot;: 0
+            },
+            {
+              &quot;partition&quot;: 3,
+              &quot;end&quot;: 5181,
+              &quot;committed&quot;: 5181,
+              &quot;lag&quot;: 0
+            }
+          ],
+          &quot;windows&quot;: 15,
+          &quot;spark_window_differences&quot;: 0
+        }
+      ]
+    }
+  ]
+}</code></pre></details></article></main></body></html>

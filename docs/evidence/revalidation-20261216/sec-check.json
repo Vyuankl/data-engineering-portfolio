@@ -1,0 +1,174 @@
+{
+  "verification": {
+    "missing_from_incremental": 0,
+    "extra_in_incremental": 0,
+    "fact_count": 97073,
+    "duplicate_fact_keys": 0,
+    "completed_quarters": [
+      "2025q1",
+      "2025q2"
+    ],
+    "latest_count": 88835,
+    "examples": [
+      {
+        "cik": 2098,
+        "tag": "Assets",
+        "period_end": "2024-12-31",
+        "quarters": 0,
+        "unit": "USD",
+        "distinct_values": 2,
+        "first_accepted_utc": "2025-03-07 05:55:00",
+        "last_accepted_utc": "2025-05-08 04:00:00"
+      },
+      {
+        "cik": 11544,
+        "tag": "Assets",
+        "period_end": "2024-12-31",
+        "quarters": 0,
+        "unit": "USD",
+        "distinct_values": 2,
+        "first_accepted_utc": "2025-02-25 05:19:00",
+        "last_accepted_utc": "2025-05-03 04:12:00"
+      },
+      {
+        "cik": 26058,
+        "tag": "Assets",
+        "period_end": "2024-12-31",
+        "quarters": 0,
+        "unit": "USD",
+        "distinct_values": 2,
+        "first_accepted_utc": "2025-02-27 06:25:00",
+        "last_accepted_utc": "2025-05-01 01:56:00"
+      },
+      {
+        "cik": 26058,
+        "tag": "NetIncomeLoss",
+        "period_end": "2024-12-31",
+        "quarters": 4,
+        "unit": "USD",
+        "distinct_values": 2,
+        "first_accepted_utc": "2025-02-27 06:25:00",
+        "last_accepted_utc": "2025-05-01 01:56:00"
+      }
+    ]
+  },
+  "publication": {
+    "publish_version": 2,
+    "fact_snapshot_id": 7415367410533594948,
+    "latest_snapshot_id": 871834745796099222,
+    "fact_count": 97073,
+    "latest_count": 88835
+  },
+  "historical_queries": {
+    "2025-04-30": [
+      {
+        "accession": "0001641172-25-000763",
+        "cik": 1952853,
+        "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+        "period_end": "2024-12-31",
+        "quarters": 4,
+        "unit": "USD",
+        "company": "MASSIMO GROUP",
+        "form": "10-K",
+        "filing_period": "2024-12-31",
+        "filed_date": "2025-03-26",
+        "accepted_at": "2025-03-27 04:36:00",
+        "taxonomy": "us-gaap/2024",
+        "amount": "111209142.00000000",
+        "source_quarter": "2025q1",
+        "archive_sha256": "4386e7057cc216b6fc729d8f957998acb831d29be7b16f6d8ed0f6b1ab74eba5"
+      },
+      {
+        "accession": "0001641172-25-000763",
+        "cik": 1952853,
+        "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+        "period_end": "2023-12-31",
+        "quarters": 4,
+        "unit": "USD",
+        "company": "MASSIMO GROUP",
+        "form": "10-K",
+        "filing_period": "2024-12-31",
+        "filed_date": "2025-03-26",
+        "accepted_at": "2025-03-27 04:36:00",
+        "taxonomy": "us-gaap/2024",
+        "amount": "115037544.00000000",
+        "source_quarter": "2025q1",
+        "archive_sha256": "4386e7057cc216b6fc729d8f957998acb831d29be7b16f6d8ed0f6b1ab74eba5"
+      }
+    ],
+    "2025-05-31": [
+      {
+        "accession": "0001641172-25-011725",
+        "cik": 1952853,
+        "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+        "period_end": "2025-03-31",
+        "quarters": 1,
+        "unit": "USD",
+        "company": "MASSIMO GROUP",
+        "form": "10-Q",
+        "filing_period": "2025-03-31",
+        "filed_date": "2025-05-20",
+        "accepted_at": "2025-05-21 04:21:00",
+        "taxonomy": "us-gaap/2024",
+        "amount": "14901722.00000000",
+        "source_quarter": "2025q2",
+        "archive_sha256": "81bf19bdb5606d5ee0164a8de8b7e96d5546170e42e59bcbf95b652ca83ac5d7"
+      },
+      {
+        "accession": "0001641172-25-011711",
+        "cik": 1952853,
+        "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+        "period_end": "2024-12-31",
+        "quarters": 4,
+        "unit": "USD",
+        "company": "MASSIMO GROUP",
+        "form": "10-K/A",
+        "filing_period": "2024-12-31",
+        "filed_date": "2025-05-20",
+        "accepted_at": "2025-05-21 04:06:00",
+        "taxonomy": "us-gaap/2024",
+        "amount": "109325742.00000000",
+        "source_quarter": "2025q2",
+        "archive_sha256": "81bf19bdb5606d5ee0164a8de8b7e96d5546170e42e59bcbf95b652ca83ac5d7"
+      },
+      {
+        "accession": "0001641172-25-011725",
+        "cik": 1952853,
+        "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+        "period_end": "2024-03-31",
+        "quarters": 1,
+        "unit": "USD",
+        "company": "MASSIMO GROUP",
+        "form": "10-Q",
+        "filing_period": "2025-03-31",
+        "filed_date": "2025-05-20",
+        "accepted_at": "2025-05-21 04:21:00",
+        "taxonomy": "us-gaap/2024",
+        "amount": "30151677.00000000",
+        "source_quarter": "2025q2",
+        "archive_sha256": "81bf19bdb5606d5ee0164a8de8b7e96d5546170e42e59bcbf95b652ca83ac5d7"
+      },
+      {
+        "accession": "0001641172-25-011711",
+        "cik": 1952853,
+        "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+        "period_end": "2023-12-31",
+        "quarters": 4,
+        "unit": "USD",
+        "company": "MASSIMO GROUP",
+        "form": "10-K/A",
+        "filing_period": "2024-12-31",
+        "filed_date": "2025-05-20",
+        "accepted_at": "2025-05-21 04:06:00",
+        "taxonomy": "us-gaap/2024",
+        "amount": "115037544.00000000",
+        "source_quarter": "2025q2",
+        "archive_sha256": "81bf19bdb5606d5ee0164a8de8b7e96d5546170e42e59bcbf95b652ca83ac5d7"
+      }
+    ]
+  },
+  "repeat_batch": {
+    "quarter": "2025q1",
+    "status": "already_ingested"
+  }
+}

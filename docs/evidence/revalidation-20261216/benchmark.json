@@ -1,0 +1,124 @@
+{
+  "computed_year": {
+    "rows": 45471,
+    "amount": "209671226282534.00000000",
+    "physical_plan": "AdaptiveSparkPlan isFinalPlan=false\n+- HashAggregate(keys=[], functions=[count(1), sum(amount#454)], output=[rows#440L, amount#441])\n   +- Exchange SinglePartition, ENSURE_REQUIREMENTS, [plan_id=754]\n      +- HashAggregate(keys=[], functions=[partial_count(1), partial_sum(amount#454)], output=[count#471L, sum#472, isEmpty#473])\n         +- Project [amount#454]\n            +- Filter (date_format(cast(period_end#445 as timestamp), yyyy, Some(UTC)) = 2024)\n               +- BatchScan sec.financial.facts[period_end#445, amount#454] sec.financial.facts (branch=null) [filters=period_end IS NOT NULL, groupedBy=] RuntimeFilters: []\n",
+    "warmup_runs": 1,
+    "measured_runs": [
+      {
+        "group": "computed_year-1",
+        "warmup": false,
+        "rows": 45471,
+        "amount": "209671226282534.00000000",
+        "elapsed_seconds": 0.138,
+        "physical_plan": "AdaptiveSparkPlan isFinalPlan=false\n+- HashAggregate(keys=[], functions=[count(1), sum(amount#134)], output=[rows#120L, amount#121])\n   +- Exchange SinglePartition, ENSURE_REQUIREMENTS, [plan_id=250]\n      +- HashAggregate(keys=[], functions=[partial_count(1), partial_sum(amount#134)], output=[count#151L, sum#152, isEmpty#153])\n         +- Project [amount#134]\n            +- Filter (date_format(cast(period_end#125 as timestamp), yyyy, Some(UTC)) = 2024)\n               +- BatchScan sec.financial.facts[period_end#125, amount#134] sec.financial.facts (branch=null) [filters=period_end IS NOT NULL, groupedBy=] RuntimeFilters: []\n",
+        "input_bytes": 1235839,
+        "input_records": 97073
+      },
+      {
+        "group": "computed_year-2",
+        "warmup": false,
+        "rows": 45471,
+        "amount": "209671226282534.00000000",
+        "elapsed_seconds": 0.141,
+        "physical_plan": "AdaptiveSparkPlan isFinalPlan=false\n+- HashAggregate(keys=[], functions=[count(1), sum(amount#174)], output=[rows#160L, amount#161])\n   +- Exchange SinglePartition, ENSURE_REQUIREMENTS, [plan_id=318]\n      +- HashAggregate(keys=[], functions=[partial_count(1), partial_sum(amount#174)], output=[count#191L, sum#192, isEmpty#193])\n         +- Project [amount#174]\n            +- Filter (date_format(cast(period_end#165 as timestamp), yyyy, Some(UTC)) = 2024)\n               +- BatchScan sec.financial.facts[period_end#165, amount#174] sec.financial.facts (branch=null) [filters=period_end IS NOT NULL, groupedBy=] RuntimeFilters: []\n",
+        "input_bytes": 1235839,
+        "input_records": 97073
+      },
+      {
+        "group": "computed_year-3",
+        "warmup": false,
+        "rows": 45471,
+        "amount": "209671226282534.00000000",
+        "elapsed_seconds": 0.111,
+        "physical_plan": "AdaptiveSparkPlan isFinalPlan=false\n+- HashAggregate(keys=[], functions=[count(1), sum(amount#294)], output=[rows#280L, amount#281])\n   +- Exchange SinglePartition, ENSURE_REQUIREMENTS, [plan_id=502]\n      +- HashAggregate(keys=[], functions=[partial_count(1), partial_sum(amount#294)], output=[count#311L, sum#312, isEmpty#313])\n         +- Project [amount#294]\n            +- Filter (date_format(cast(period_end#285 as timestamp), yyyy, Some(UTC)) = 2024)\n               +- BatchScan sec.financial.facts[period_end#285, amount#294] sec.financial.facts (branch=null) [filters=period_end IS NOT NULL, groupedBy=] RuntimeFilters: []\n",
+        "input_bytes": 1235839,
+        "input_records": 97073
+      },
+      {
+        "group": "computed_year-4",
+        "warmup": false,
+        "rows": 45471,
+        "amount": "209671226282534.00000000",
+        "elapsed_seconds": 0.102,
+        "physical_plan": "AdaptiveSparkPlan isFinalPlan=false\n+- HashAggregate(keys=[], functions=[count(1), sum(amount#334)], output=[rows#320L, amount#321])\n   +- Exchange SinglePartition, ENSURE_REQUIREMENTS, [plan_id=570]\n      +- HashAggregate(keys=[], functions=[partial_count(1), partial_sum(amount#334)], output=[count#351L, sum#352, isEmpty#353])\n         +- Project [amount#334]\n            +- Filter (date_format(cast(period_end#325 as timestamp), yyyy, Some(UTC)) = 2024)\n               +- BatchScan sec.financial.facts[period_end#325, amount#334] sec.financial.facts (branch=null) [filters=period_end IS NOT NULL, groupedBy=] RuntimeFilters: []\n",
+        "input_bytes": 1235839,
+        "input_records": 97073
+      },
+      {
+        "group": "computed_year-5",
+        "warmup": false,
+        "rows": 45471,
+        "amount": "209671226282534.00000000",
+        "elapsed_seconds": 0.094,
+        "physical_plan": "AdaptiveSparkPlan isFinalPlan=false\n+- HashAggregate(keys=[], functions=[count(1), sum(amount#454)], output=[rows#440L, amount#441])\n   +- Exchange SinglePartition, ENSURE_REQUIREMENTS, [plan_id=754]\n      +- HashAggregate(keys=[], functions=[partial_count(1), partial_sum(amount#454)], output=[count#471L, sum#472, isEmpty#473])\n         +- Project [amount#454]\n            +- Filter (date_format(cast(period_end#445 as timestamp), yyyy, Some(UTC)) = 2024)\n               +- BatchScan sec.financial.facts[period_end#445, amount#454] sec.financial.facts (branch=null) [filters=period_end IS NOT NULL, groupedBy=] RuntimeFilters: []\n",
+        "input_bytes": 1235839,
+        "input_records": 97073
+      }
+    ],
+    "median_elapsed_seconds": 0.111,
+    "median_input_bytes": 1235839,
+    "median_input_records": 97073
+  },
+  "date_range": {
+    "rows": 45471,
+    "amount": "209671226282534.00000000",
+    "physical_plan": "AdaptiveSparkPlan isFinalPlan=false\n+- HashAggregate(keys=[], functions=[count(1), sum(amount#414)], output=[rows#400L, amount#401])\n   +- Exchange SinglePartition, ENSURE_REQUIREMENTS, [plan_id=686]\n      +- HashAggregate(keys=[], functions=[partial_count(1), partial_sum(amount#414)], output=[count#431L, sum#432, isEmpty#433])\n         +- Project [amount#414]\n            +- BatchScan sec.financial.facts[period_end#405, amount#414] sec.financial.facts (branch=null) [filters=period_end IS NOT NULL, period_end >= 19723, period_end < 20089, groupedBy=] RuntimeFilters: []\n",
+    "warmup_runs": 1,
+    "measured_runs": [
+      {
+        "group": "date_range-1",
+        "warmup": false,
+        "rows": 45471,
+        "amount": "209671226282534.00000000",
+        "elapsed_seconds": 0.094,
+        "physical_plan": "AdaptiveSparkPlan isFinalPlan=false\n+- HashAggregate(keys=[], functions=[count(1), sum(amount#94)], output=[rows#80L, amount#81])\n   +- Exchange SinglePartition, ENSURE_REQUIREMENTS, [plan_id=182]\n      +- HashAggregate(keys=[], functions=[partial_count(1), partial_sum(amount#94)], output=[count#111L, sum#112, isEmpty#113])\n         +- Project [amount#94]\n            +- BatchScan sec.financial.facts[period_end#85, amount#94] sec.financial.facts (branch=null) [filters=period_end IS NOT NULL, period_end >= 19723, period_end < 20089, groupedBy=] RuntimeFilters: []\n",
+        "input_bytes": 482462,
+        "input_records": 45471
+      },
+      {
+        "group": "date_range-2",
+        "warmup": false,
+        "rows": 45471,
+        "amount": "209671226282534.00000000",
+        "elapsed_seconds": 0.079,
+        "physical_plan": "AdaptiveSparkPlan isFinalPlan=false\n+- HashAggregate(keys=[], functions=[count(1), sum(amount#214)], output=[rows#200L, amount#201])\n   +- Exchange SinglePartition, ENSURE_REQUIREMENTS, [plan_id=376]\n      +- HashAggregate(keys=[], functions=[partial_count(1), partial_sum(amount#214)], output=[count#231L, sum#232, isEmpty#233])\n         +- Project [amount#214]\n            +- BatchScan sec.financial.facts[period_end#205, amount#214] sec.financial.facts (branch=null) [filters=period_end IS NOT NULL, period_end >= 19723, period_end < 20089, groupedBy=] RuntimeFilters: []\n",
+        "input_bytes": 482462,
+        "input_records": 45471
+      },
+      {
+        "group": "date_range-3",
+        "warmup": false,
+        "rows": 45471,
+        "amount": "209671226282534.00000000",
+        "elapsed_seconds": 0.075,
+        "physical_plan": "AdaptiveSparkPlan isFinalPlan=false\n+- HashAggregate(keys=[], functions=[count(1), sum(amount#254)], output=[rows#240L, amount#241])\n   +- Exchange SinglePartition, ENSURE_REQUIREMENTS, [plan_id=434]\n      +- HashAggregate(keys=[], functions=[partial_count(1), partial_sum(amount#254)], output=[count#271L, sum#272, isEmpty#273])\n         +- Project [amount#254]\n            +- BatchScan sec.financial.facts[period_end#245, amount#254] sec.financial.facts (branch=null) [filters=period_end IS NOT NULL, period_end >= 19723, period_end < 20089, groupedBy=] RuntimeFilters: []\n",
+        "input_bytes": 482462,
+        "input_records": 45471
+      },
+      {
+        "group": "date_range-4",
+        "warmup": false,
+        "rows": 45471,
+        "amount": "209671226282534.00000000",
+        "elapsed_seconds": 0.073,
+        "physical_plan": "AdaptiveSparkPlan isFinalPlan=false\n+- HashAggregate(keys=[], functions=[count(1), sum(amount#374)], output=[rows#360L, amount#361])\n   +- Exchange SinglePartition, ENSURE_REQUIREMENTS, [plan_id=628]\n      +- HashAggregate(keys=[], functions=[partial_count(1), partial_sum(amount#374)], output=[count#391L, sum#392, isEmpty#393])\n         +- Project [amount#374]\n            +- BatchScan sec.financial.facts[period_end#365, amount#374] sec.financial.facts (branch=null) [filters=period_end IS NOT NULL, period_end >= 19723, period_end < 20089, groupedBy=] RuntimeFilters: []\n",
+        "input_bytes": 482462,
+        "input_records": 45471
+      },
+      {
+        "group": "date_range-5",
+        "warmup": false,
+        "rows": 45471,
+        "amount": "209671226282534.00000000",
+        "elapsed_seconds": 0.069,
+        "physical_plan": "AdaptiveSparkPlan isFinalPlan=false\n+- HashAggregate(keys=[], functions=[count(1), sum(amount#414)], output=[rows#400L, amount#401])\n   +- Exchange SinglePartition, ENSURE_REQUIREMENTS, [plan_id=686]\n      +- HashAggregate(keys=[], functions=[partial_count(1), partial_sum(amount#414)], output=[count#431L, sum#432, isEmpty#433])\n         +- Project [amount#414]\n            +- BatchScan sec.financial.facts[period_end#405, amount#414] sec.financial.facts (branch=null) [filters=period_end IS NOT NULL, period_end >= 19723, period_end < 20089, groupedBy=] RuntimeFilters: []\n",
+        "input_bytes": 482462,
+        "input_records": 45471
+      }
+    ],
+    "median_elapsed_seconds": 0.075,
+    "median_input_bytes": 482462,
+    "median_input_records": 45471
+  }
+}

@@ -1,0 +1,105 @@
+{
+  "dataset": {
+    "fact_rows": 97073,
+    "quarters": [
+      "2025q1",
+      "2025q2"
+    ]
+  },
+  "method": {
+    "warmups": 1,
+    "measured_runs_per_query": 5,
+    "order": "alternated between runs",
+    "query_results_checked_equal": true
+  },
+  "queries": {
+    "computed_year": {
+      "rows": 45471,
+      "amount": "209671226282534.00000000",
+      "median_elapsed_seconds": 0.126,
+      "median_input_bytes": 1235839,
+      "median_input_records": 97073,
+      "measured_runs": [
+        {
+          "elapsed_seconds": 0.136,
+          "input_bytes": 1235839,
+          "input_records": 97073,
+          "rows": 45471,
+          "amount": "209671226282534.00000000"
+        },
+        {
+          "elapsed_seconds": 0.126,
+          "input_bytes": 1235839,
+          "input_records": 97073,
+          "rows": 45471,
+          "amount": "209671226282534.00000000"
+        },
+        {
+          "elapsed_seconds": 0.127,
+          "input_bytes": 1235839,
+          "input_records": 97073,
+          "rows": 45471,
+          "amount": "209671226282534.00000000"
+        },
+        {
+          "elapsed_seconds": 0.113,
+          "input_bytes": 1235839,
+          "input_records": 97073,
+          "rows": 45471,
+          "amount": "209671226282534.00000000"
+        },
+        {
+          "elapsed_seconds": 0.115,
+          "input_bytes": 1235839,
+          "input_records": 97073,
+          "rows": 45471,
+          "amount": "209671226282534.00000000"
+        }
+      ]
+    },
+    "date_range": {
+      "rows": 45471,
+      "amount": "209671226282534.00000000",
+      "median_elapsed_seconds": 0.093,
+      "median_input_bytes": 482462,
+      "median_input_records": 45471,
+      "measured_runs": [
+        {
+          "elapsed_seconds": 0.105,
+          "input_bytes": 482462,
+          "input_records": 45471,
+          "rows": 45471,
+          "amount": "209671226282534.00000000"
+        },
+        {
+          "elapsed_seconds": 0.098,
+          "input_bytes": 482462,
+          "input_records": 45471,
+          "rows": 45471,
+          "amount": "209671226282534.00000000"
+        },
+        {
+          "elapsed_seconds": 0.093,
+          "input_bytes": 482462,
+          "input_records": 45471,
+          "rows": 45471,
+          "amount": "209671226282534.00000000"
+        },
+        {
+          "elapsed_seconds": 0.074,
+          "input_bytes": 482462,
+          "input_records": 45471,
+          "rows": 45471,
+          "amount": "209671226282534.00000000"
+        },
+        {
+          "elapsed_seconds": 0.07,
+          "input_bytes": 482462,
+          "input_records": 45471,
+          "rows": 45471,
+          "amount": "209671226282534.00000000"
+        }
+      ]
+    }
+  }
+}

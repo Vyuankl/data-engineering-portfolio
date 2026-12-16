@@ -9,8 +9,16 @@
 
 ## 运行结果
 
-- **Azure 实时链路。** 用 8,496 条真实请求验证故障恢复。同一个窗口落库两次，最终保留一条正确记录。扩大到 20,716 条请求后，每条加入 2 毫秒处理延迟，Kafka 分区数与 Flink 并行度从 1 调到 4，单机追平耗时从 55.05 秒降至 15.94 秒，两组的 15 个窗口均通过 Spark 对账。 [恢复记录](docs/evidence/azure/checkpoint-recovery.json) · [并行度对照](docs/evidence/azure/parallelism.json)
-- **SEC 财报数仓。** 从两个季度公开归档加工 97,073 条披露事实。模拟 Q2 明细提交后中断，查询仍读取已发布的 Q1 快照。重跑发布 Q2 后，最新表与全量结果双向差异归零。日期范围改写让扫描行数从 97,073 降至 45,471。 [中断与发布](docs/evidence/sec/snapshot-publication.json) · [扫描对照](docs/evidence/sec/spark-scan.json)
+- **Azure 实时链路。** 用 20,716 条真实请求、4 个 Kafka 分区和 4 个 Flink 并行任务验证 Checkpoint 恢复。故障后同一窗口重放并写入两次，15 个窗口最终都与 Spark 对账一致。注入每条 2 毫秒处理延迟时，单机 1 路与 4 路追平时间分别为 55.05 秒和 15.94 秒。 [多分区恢复](docs/evidence/azure/multi-partition-recovery.json) · [并行度对照](docs/evidence/azure/parallelism.json)
+- **SEC 财报数仓。** 从两个季度公开归档加工 97,073 条披露事实。分别在明细表提交后、最新表提交后注入中断。两种情况下读者都继续看到上一个发布版本，重跑后最新表与全量结果双向差异为 0。SQL 扫描对照采用 1 次预热和 5 次交替测量，日期范围条件的扫描中位数从 97,073 行降至 45,471 行。 [中断矩阵](docs/evidence/sec/publication-fault-matrix.json) · [重复扫描基准](docs/evidence/sec/benchmark-repeated.json)
+
+## 面试与学习材料
+
+[两项目逻辑、数据粒度、技术原理、难点解决、实测结果与面试回答](docs/project-interview-guide.md)。数据来源、实验范围和限制见[证据索引](docs/evidence/README.md)。
+
+[离线阅读版 HTML](docs/project-interview-guide.html) 内嵌流程图、源码和验收记录，下载后可在其他电脑查看。该文件仅包含两个个人项目。
+
+本轮重新验证了真实数据上的扫描对照、四分区故障恢复和迟到修复，18 项本地测试全部通过。[复跑记录与范围](docs/evidence/README.md#本轮代码完善后的复跑)
 
 [数据来源、实验记录与故障复盘](docs/evidence/README.md) · [下载两个 SEC 季度 ZIP 和 Azure CSV 样本](https://github.com/Vyuankl/data-engineering-portfolio/releases/tag/raw-data-2026-12-15)
 

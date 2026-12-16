@@ -1,0 +1,86 @@
+{
+  "validation_date": "2026-12-16",
+  "timezone": "Asia/Shanghai",
+  "execution_scope": "Personal local environment using previously downloaded public SEC and Azure source files; no company services used.",
+  "runtime": {
+    "python": "3.12.14",
+    "java": "17",
+    "pyspark": "3.5.5",
+    "apache_flink": "2.2.0",
+    "confluent_kafka": "2.12.2"
+  },
+  "test_result": {
+    "discovered": 18,
+    "passed": 18,
+    "failed": 0,
+    "skipped": 0,
+    "spark_integration": 3,
+    "fixtures": "Three Spark tests use explicit small fixtures. These are distinct from the real public-data replay and SEC warehouse validation.",
+    "detail": "test-results.txt"
+  },
+  "regression_probe": {
+    "old_benchmark_check": "The test for an earlier computed_year difference failed with the previous comparison logic as expected.",
+    "current_check": "All benchmark regression cases passed.",
+    "detail": "old-benchmark-check.txt"
+  },
+  "inputs": [
+    {
+      "file": ".runtime/2025q1.zip",
+      "bytes": 127765057,
+      "sha256": "4386e7057cc216b6fc729d8f957998acb831d29be7b16f6d8ed0f6b1ab74eba5"
+    },
+    {
+      "file": ".runtime/2025q2.zip",
+      "bytes": 78973768,
+      "sha256": "81bf19bdb5606d5ee0164a8de8b7e96d5546170e42e59bcbf95b652ca83ac5d7"
+    },
+    {
+      "file": ".runtime/azure-code-prefix.csv",
+      "bytes": 349978,
+      "sha256": "60e5107dd12cc10f634a359b137ead43ed75234dcb2b3e1bbb39c0386a93a5fe"
+    },
+    {
+      "file": ".runtime/optimization/azure-extended.csv",
+      "bytes": 853307,
+      "sha256": "711d7df3fd54f7143bf8a588c7e4d1369378c17a5c6a6d9388aa594dded6766b"
+    }
+  ],
+  "reproduction_commands": [
+    "RUN_SPARK_TESTS=1 SPARK_LOCAL_IP=127.0.0.1 .venv/bin/python -m unittest discover -s tests -v",
+    ".venv/bin/python -m warehouse.lakehouse --root run/portfolio-upgrade/sec/warehouse verify",
+    ".venv/bin/python -m warehouse.lakehouse --root run/portfolio-upgrade/sec/warehouse published",
+    ".venv/bin/python -m warehouse.lakehouse --root run/portfolio-upgrade/sec/warehouse as-of --date 2025-04-30 --cik 1952853 --tag RevenueFromContractWithCustomerExcludingAssessedTax",
+    ".venv/bin/python -m warehouse.lakehouse --root run/portfolio-upgrade/sec/warehouse as-of --date 2025-05-31 --cik 1952853 --tag RevenueFromContractWithCustomerExcludingAssessedTax",
+    ".venv/bin/python -m warehouse.lakehouse --root run/portfolio-upgrade/sec/warehouse ingest run/sec/staging/2025q1-4386e7057cc216b6",
+    ".venv/bin/python -m warehouse.benchmark --root run/portfolio-upgrade/sec/warehouse --year 2024 --repeats 5 --warmups 1",
+    ".venv/bin/python -m stream.demo recovery --csv .runtime/optimization/azure-extended.csv --count 20716 --partitions 4 --run run/revalidation-20261216/azure-recovery",
+    ".venv/bin/python -m stream.demo late --count 8496 --run run/revalidation-20261216/azure-late"
+  ],
+  "code_sha256": {
+    "warehouse/source.py": "b8ea2efef17527c2ea70cc3530a843905326b8b11df714a44f922d18e3c205b2",
+    "warehouse/lakehouse.py": "0df4bd1cf2f80875c5b8ffd1e222ea175e220ffa0d755620cc06a5fd64a17921",
+    "warehouse/benchmark.py": "e03f31f3a063ce4439fab956fbb66a427ec324c78678de977491a7e350763a2b",
+    "stream/demo.py": "7074f69e937e0ea014aed397e3d0d7f155ef835a8afd0f2cc2d6bb85768332bb",
+    "stream/flink_job.py": "821c7ab2e5d82230f235484a7e6130c1d59f329f050dcf4be1d8dbaaa8522aed",
+    "stream/reconcile.py": "8eaa08ae529f60af5d2c4dd5bf9cf6ba794a917d9e5db3d655e6cfc43eac9247",
+    "stream/store.py": "44d4fbb4110e486832438a868c9159ab296db3c4721132a461a12164535161a9",
+    "tests/test_as_of_spark.py": "da1688b33dc37dcdbc04beb938e3f284d848c238b5762f2627a7965f953831ca",
+    "tests/test_benchmark.py": "833cb17d3209db1e2fdcc8e2148cb3caa47ad1bb8718e8ef03995e097eee25b0",
+    "tests/test_contracts.py": "14989de1b3b9bd72034097ea35bb1617991dec50cd6bc85aca0d90a50360076e"
+  },
+  "result_files": [
+    "sec-check.json",
+    "benchmark.json",
+    "azure-recovery.json",
+    "azure-late.json"
+  ],
+  "limitations": [
+    "SEC revalidation used an existing imported local warehouse. This run did not redownload or rebuild both quarters from an empty warehouse.",
+    "The two SEC publication interruption experiments remain separately recorded in ../sec/publication-fault-matrix.json and were not rerun in this round.",
+    "The Azure fault and late-event experiments used real source records with synthetic control events and intentionally injected failures or arrival delays.",
+    "SQLite is a single-machine demonstration sink. Its commits do not participate in Flink Checkpoint transactions. This is not evidence of cross-system transactional exactly-once.",
+    "Performance measurements describe the local samples and runtime. Recovery duration is not comparable to a normal throughput experiment.",
+    "The GitHub Actions workflow was added but has no remote run result from this validation.",
+    "PySpark tests passed with socket ResourceWarning messages. The dependency-internal origin has not been fully diagnosed."
+  ]
+}

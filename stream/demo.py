@@ -86,6 +86,14 @@ def broker_offsets(admin, reader, group, topic, partitions):
     return sum(row["end"] for row in offsets), sum(row["committed"] for row in offsets), offsets
 
 
+def offsets_at_target(sample, target_offsets):
+    committed = {
+        row["partition"]: row["committed"]
+        for row in sample["partition_offsets"]
+    }
+    return all(committed.get(row["partition"]) == row["end"] for row in target_offsets)
+
+
 def read_sample(port, topic, admin, reader, partitions):
     group = f"portfolio-{topic}"
     jobs = rest(port, "/jobs/overview")["jobs"]
@@ -189,15 +197,26 @@ def run_experiment(args, events):
                 before_close = [event for event in events if minute_start(event["event_ms"]) == first_minute]
                 remaining = [event for event in events if minute_start(event["event_ms"]) != first_minute]
                 publish(producer, topic, before_close)
+                _, _, before_close_offsets = broker_offsets(
+                    admin, reader, f"portfolio-{topic}", topic, args.partitions,
+                )
+                checkpoint_offsets = [
+                    {"partition": row["partition"], "end": row["end"]}
+                    for row in before_close_offsets
+                ]
                 current = wait_for(
                     process,
                     lambda row: row["latest_completed_checkpoint_id"] is not None
-                    and row["kafka_committed_offset"] == len(before_close),
+                    and offsets_at_target(row, checkpoint_offsets),
                     75,
                 )
                 checkpoint = current["latest_completed_checkpoint_id"]
                 close_first = {"event_id": "_close_first", "event_ms": first_minute + MINUTE_MS + 11_000, "control": True}
-                publish(producer, topic, [close_first])
+                publish_end(
+                    producer, topic,
+                    {**close_first, "event_id": "_close_first"},
+                    args.partitions,
+                )
                 restored = wait_for(
                     process,
                     lambda row: (row["restored_checkpoint"] or {}).get("id") == checkpoint
@@ -211,30 +230,45 @@ def run_experiment(args, events):
                 boundary = {
                     "checkpoint_before_close": checkpoint,
                     "checkpoint_kafka_offset": current["kafka_committed_offset"],
-                    "window_closing_control_offset": len(before_close),
+                    "checkpoint_partition_offsets": checkpoint_offsets,
+                    "window_closing_control_offsets": checkpoint_offsets,
+                    "window_closing_control_offset": sum(row["end"] for row in checkpoint_offsets),
                     "restored_checkpoint": restored["restored_checkpoint"]["id"],
                     "latest_completed_checkpoint_at_observation": restored["latest_completed_checkpoint_id"],
                     "window_ms": first_minute,
                     "sink_commits_for_window": sink_commits,
                 }
-                publish(producer, topic, [*remaining, end_control])
-                end_offset = len(events) + 2
+                publish(producer, topic, remaining)
+                publish_end(producer, topic, end_control, args.partitions)
             else:
                 payload = events[1:] if late else events
                 if args.mode == "duplicate":
                     payload = [events[0], *events]
                 publish(producer, topic, payload)
                 publish_end(producer, topic, end_control, args.partitions)
-                end_offset = len(payload) + args.partitions
+            _, _, final_offsets = broker_offsets(
+                admin, reader, f"portfolio-{topic}", topic, args.partitions,
+            )
+            final_targets = [
+                {"partition": row["partition"], "end": row["end"]}
+                for row in final_offsets
+            ]
             wait_for(
                 process, lambda row: records(args.run)[0] == expected_windows
-                and row["kafka_committed_offset"] >= end_offset and row["committed_lag"] == 0, 180,
+                and offsets_at_target(row, final_targets) and row["committed_lag"] == 0, 180,
             )
             elapsed = time.monotonic() - started
             if late:
                 publish(producer, topic, [events[0]])
+                _, _, late_offsets = broker_offsets(
+                    admin, reader, f"portfolio-{topic}", topic, args.partitions,
+                )
+                late_targets = [
+                    {"partition": row["partition"], "end": row["end"]}
+                    for row in late_offsets
+                ]
                 wait_for(process, lambda row: records(args.run)[1] == 1
-                         and row["kafka_committed_offset"] >= end_offset + 1, 25)
+                         and offsets_at_target(row, late_targets), 25)
         finally:
             (args.run / "metrics.json").write_text(json.dumps(samples, indent=2) + "\n")
             try:
@@ -291,8 +325,8 @@ def main():
         parser.error("Use at least 2,000 events for the recovery and backpressure experiment")
     if not 1 <= args.partitions <= 8 or not 0 <= args.delay_ms <= 10:
         parser.error("Use 1–8 partitions and a delay of 0–10 ms")
-    if args.partitions != 1 and args.mode in ("recovery", "late"):
-        parser.error("The controlled recovery and late-event scenarios require one partition")
+    if args.partitions != 1 and args.mode == "late":
+        parser.error("The controlled late-event scenario requires one partition")
     events = list(read_events(args.csv, args.count))
     if len(events) != args.count:
         parser.error(f"Expected {args.count} events, found {len(events)}")

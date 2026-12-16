@@ -1,0 +1,108 @@
+{
+  "experiment": {
+    "mode": "recovery",
+    "topic": "portfolio-recovery-1797398158047429000",
+    "python_mode": "thread",
+    "source_events": 20716,
+    "partitions": 4,
+    "flink_parallelism": 4,
+    "injected_delay_ms": 0,
+    "publish_to_checkpoint_drain_seconds": 46.83,
+    "source_events_per_drain_second": 442.4,
+    "final_partition_offsets": [
+      {
+        "partition": 0,
+        "end": 5180,
+        "committed": 5180,
+        "lag": 0
+      },
+      {
+        "partition": 1,
+        "end": 5181,
+        "committed": 5181,
+        "lag": 0
+      },
+      {
+        "partition": 2,
+        "end": 5181,
+        "committed": 5181,
+        "lag": 0
+      },
+      {
+        "partition": 3,
+        "end": 5182,
+        "committed": 5182,
+        "lag": 0
+      }
+    ],
+    "peak_committed_lag": 19187,
+    "peak_backpressure_ms_per_second": 88.0,
+    "restored_checkpoints": 1,
+    "running_observed_seconds_after_failure": 4.07,
+    "windows": 15,
+    "late_events": 0,
+    "failure": {
+      "failed_at_epoch": 1797398189.2832792,
+      "committed_window": {
+        "window_ms": 1715299200000,
+        "requests": 1537,
+        "input_tokens": 3671963,
+        "output_tokens": 34817
+      }
+    },
+    "replay_boundary": {
+      "checkpoint_before_close": 1,
+      "checkpoint_kafka_offset": 1537,
+      "checkpoint_partition_offsets": [
+        {
+          "partition": 0,
+          "end": 384
+        },
+        {
+          "partition": 1,
+          "end": 384
+        },
+        {
+          "partition": 2,
+          "end": 384
+        },
+        {
+          "partition": 3,
+          "end": 385
+        }
+      ],
+      "window_closing_control_offsets": [
+        {
+          "partition": 0,
+          "end": 384
+        },
+        {
+          "partition": 1,
+          "end": 384
+        },
+        {
+          "partition": 2,
+          "end": 384
+        },
+        {
+          "partition": 3,
+          "end": 385
+        }
+      ],
+      "window_closing_control_offset": 1537,
+      "restored_checkpoint": 1,
+      "latest_completed_checkpoint_at_observation": 1,
+      "window_ms": 1715299200000,
+      "sink_commits_for_window": 2
+    }
+  },
+  "reconciliation": {
+    "before_repair": {
+      "source_requests": 20716,
+      "expected_windows": 15,
+      "differences": [],
+      "late_events": 0,
+      "repaired_windows": 0
+    }
+  }
+}

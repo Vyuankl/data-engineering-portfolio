@@ -1,5 +1,7 @@
 # LLM 推理流量回放与故障恢复
 
+面试准备可看[两项目逻辑与难点复盘](../docs/project-interview-guide.md#项目二azure-llm-推理流量回放与故障恢复)。
+
 用 Azure 的真实推理请求历史记录复现请求量和 Token 用量的变化。用本地 Kafka 和 Flink 注入重复、迟到、缓慢处理和单次任务失败。Spark 从原始 CSV 重算每分钟结果，对账并补算。 [Azure 官方字段及下载](https://github.com/Azure/AzurePublicDataset/blob/master/AzureLLMInferenceDataset2024.md)
 
 ```mermaid
@@ -68,7 +70,16 @@ for partitions in 1 4; do
 done
 ```
 
-每个分区都收到关窗控制消息。耗时从开始发布到所有分区的提交位点追平，包含 Checkpoint 提交时间。8,496 条样本的 1 路与 4 路单机实验分别耗时 25.21 秒和 10.64 秒。扩展到 20,716 条样本后分别耗时 55.05 秒和 15.94 秒。所有窗口都与 Spark 一致。这些是单次本地对照，结果会受机器资源和运行负载影响。故障恢复和迟到实验用单分区固定消息顺序。 [取数范围、校验和及各分区位点](../docs/evidence/azure/parallelism.json)
+每个分区都收到关窗控制消息。耗时从开始发布到所有分区的提交位点追平，包含 Checkpoint 提交时间。8,496 条样本的 1 路与 4 路单机实验分别耗时 25.21 秒和 10.64 秒。扩展到 20,716 条样本后分别耗时 55.05 秒和 15.94 秒。所有窗口都与 Spark 一致。这些是单次本地对照，结果会受机器资源和运行负载影响。早期的故障恢复和迟到实验用单分区固定消息顺序。下文另有 4 分区故障恢复实验。 [取数范围、校验和及各分区位点](../docs/evidence/azure/parallelism.json)
+
+### 4 分区故障恢复
+
+```bash
+.venv/bin/python -m stream.demo recovery --csv .runtime/azure-code-prefix-20716.csv \
+  --count 20716 --partitions 4 --run "run/stream/recovery-4p-$(date +%Y%m%d-%H%M%S)"
+```
+
+作业先把首窗口的请求分布写入四个 Kafka 分区，再确认 Checkpoint 已逐分区提交到关窗消息之前。关窗消息发到每个分区后，SQLite 完成一次窗口事务，作业随即失败。Flink 恢复同一 Checkpoint 并重放消息。验收记录同时保存恢复的 Checkpoint ID、四个分区的位点、窗口写入次数和 Spark 结果。该实验验证单机环境的多分区恢复和幂等结果写入。 [4 分区恢复记录](../docs/evidence/azure/multi-partition-recovery.json)
 
 ## 实验验收
 

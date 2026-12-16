@@ -1,5 +1,7 @@
 # SEC 财报时点数仓
 
+面试准备可看[两项目逻辑与难点复盘](../docs/project-interview-guide.md#项目一sec-财报时点数仓)。
+
 用 SEC 2025Q1 和 Q2 的真实财报验证同一公司、同一指标、同一期间在不同披露日的可见值。代码保留申报编号、财报期间、披露时间、季度文件来源和校验和。 [SEC 数据与字段说明](https://www.sec.gov/data-research/sec-markets-data/financial-statement-data-sets)
 
 ```mermaid
@@ -50,11 +52,11 @@ CLI 将导入、核验和时点查询结果打印为 JSON，可重定向到文�
 
 Airflow 通过 `dags test` 跑完 2025Q2 指定季度回补。两个任务成功，导入步骤识别出已有批次。
 
-在同一份事实表上，比较两种等价的 2024 年查询。把对日期列的格式化筛选改写为半开日期区间，让 Iceberg 下推范围并裁剪分区。两种 SQL 返回同样的 45,471 条匹配记录，Spark 实际读取从 97,073 条降至 45,471 条，读入字节从 1,235,839 降至 482,462。物理计划与 Spark 任务指标见 `run/sec/benchmark.json`。
+在同一份事实表上比较两种等价的 2024 年查询。格式化筛选改成半开日期区间后，Iceberg 可以裁剪不相关分区。基准先各预热一次，再交替运行五次，比较扫描行数、读取字节与耗时中位数。两种查询都返回 45,471 条匹配记录和相同金额。实际扫描中位数从 97,073 行、1,235,839 字节降到 45,471 行、482,462 字节。本机耗时中位数是 0.126 秒与 0.093 秒。 [五次测量明细](../docs/evidence/sec/benchmark-repeated.json)
 
 复盘可以按这条主线讲「我用披露时间控制当时能看到的事实版本，用申报编号追溯修订。回补只重算受影响的业务键，最后和全量结果逐条对账。」
 
 
 ## 明细提交后中断重跑
 
-在新仓库先正常导入 Q1，再以 `ingest --interrupt-after-facts` 导入 Q2。`verify` 会报告物理表对账差异，`published` 与 `as-of` 继续读取 Q1。重跑 Q2 后，两张表的快照作为同一版本发布。旧台账自动添加可空发布字段。首次发布前，明细按已完成季度过滤，最新结果由过滤后的明细计算。 [中断实测和复跑命令](../docs/evidence/README.md#sec-财报时点数仓)
+在独立仓库中先导入 Q1，再分别用 `ingest --interrupt-after facts` 和 `ingest --interrupt-after latest` 导入 Q2。两个场景的 `published` 与历史时点查询都会继续读取 Q1。前一种情况物理表暂时不一致，后一种情况物理表已经一致，但发布台账还没有前移。重跑 Q2 后，两种场景都发布版本 2，核验差异归零。旧台账仍支持首次发布前按已完成季度过滤。 [真实归档故障矩阵](../docs/evidence/sec/publication-fault-matrix.json) · [中断实验复跑说明](../docs/evidence/README.md#sec-财报时点数仓)

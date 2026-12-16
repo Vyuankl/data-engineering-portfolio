@@ -1,0 +1,15 @@
+test_earlier_computed_query_difference_is_rejected (benchmark_cases.BenchmarkValidation.test_earlier_computed_query_difference_is_rejected) ... FAIL
+
+======================================================================
+FAIL: test_earlier_computed_query_difference_is_rejected (benchmark_cases.BenchmarkValidation.test_earlier_computed_query_difference_is_rejected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "tests/test_benchmark.py", line 17, in test_earlier_computed_query_difference_is_rejected
+    with self.assertRaisesRegex(ValueError, "computed_year"):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+----------------------------------------------------------------------
+Ran 1 test in 0.001s
+
+FAILED (failures=1)
