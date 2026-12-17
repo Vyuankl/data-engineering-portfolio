@@ -2,6 +2,14 @@
 
 运营想把首次关卡限制从 30 移至 40。产品经理提议只看至少玩过 40 局的人。这个筛选会不会改写结论？
 
+## 离线看板
+
+从仓库根目录运行 `python3 labs/game/dashboard.py`，直接用浏览器打开 `run/gatelens.html`。默认读取 [run.json](run.json)，不需要原始玩家文件或网络。复跑数据时可指定 `--input /tmp/game.json --output /tmp/gatelens.html`。模板不含外部脚本，Doris 耗时是有运行编号的历史对照，不是浏览器实时查询。
+
+试一下 D1：全体差值为 −0.59 个百分点，选择「≥30 局」后为 +0.09 个百分点，分母由 90,189 降到 33,269。两种口径的区间都包含零。改变筛选条件就能让点估计变号，不代表找到更适合改关卡的人群。
+
+构建时从两组分子和分母调用 [contrast](retention.py)，对照原分组结果和每档 D7；检查阈值提高后计数不能增加、D7 交集加差集与总量一致。某一档缺少一组时差值不可估计。只写入四档汇总，不含玩家明细或模拟混合实验。
+
 ## 数据与复跑
 
 输入为 Cookie Cats 移动游戏 A/B 实验公开教学数据，使用[公开镜像](https://github.com/nitishsahay023/CookieCats_ABTesting_DataCamp_Project)的玩家级 CSV。仓库只保留聚合结果。Python 3.10+，建议 3.12，不依赖云账号。

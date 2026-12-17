@@ -60,6 +60,32 @@ python3 labs/pay/run.py /tmp/olist.zip --compare-spring --output /tmp/comparison
 
 一分差占笔数 47.40%，但只占绝对差额的 0.08%。若目标是优先核查金额，大于 100 分的订单覆盖 326,233 / 327,195 = 99.71%，其中绝对差额最大的十单共 80,323 分。分层只是排查顺序，没有核销任何差额，也没有证据将小额差异归因于舍入。
 
+## 差错工单演示
+
+在仓库根目录运行，使用新的临时目录和真实 Olist 压缩包。只需 Python 标准库，命令提取订单号使用 `jq`。数据库保留订单号和处理备注，不提交到仓库。
+
+```bash
+db="$(mktemp -d)/cases.db"
+archive=/tmp/olist.zip
+review() { python3 labs/pay/cases.py "$db" "$@"; }
+review import "$archive"
+review queue --issue items_only
+order=$(review queue --issue amount_gap | jq -r '.[0].order_id')
+review move "$order" 0 claim analyst '核对分笔金额'
+review move "$order" 1 submit analyst '演示：提交核对记录'
+review move "$order" 2 return reviewer '演示：请补充核算口径'
+review move "$order" 3 submit analyst '按订单分别汇总支付和含运费商品金额，差额待业务解释'
+review move "$order" 4 close reviewer '演示：核查记录已复核，不作账务调整'
+review import "$archive"
+review history "$order"
+```
+
+首次建单 1,352 张（差额 576、仅支付 775、仅商品 1）。用上述模拟操作复核一单后重放，新增 0，剩余 1,351 张待受理、1 张已结案、1,357 条事件。`queue` 每页 20 张，可加 `--offset 20`、`--state review` 或 `--issue payments_only`。金额以分计，缺失侧为 `null`，不可当成零元支付。单边账没有双边差额，需按类别单独查看。
+
+- 一个 SQLite 文件绑定一个快照，来源标识覆盖订单、商品、支付三个文件的摘要和行数。订单号唯一。相同证据重放跳过，换快照需使用新库；同键证据变更拒绝写入。未实现跨快照自动结案。
+- `open → working → review → closed`，复核退回至 `working`。只有受理人能提交，复核人不得与受理人同名。每次携带读到的版本，在 `BEGIN IMMEDIATE` 内检查并更新，同时写入事件。库级写锁适用于本地演示；操作者名称由命令行提供，不具备身份认证、强权限隔离或防篡改能力。
+- [完整回放](run.py) 从 PostgreSQL 的 `recon` 取异常单，与独立 Python 计算的订单号、类型、支付分、应付分逐单比较，再让两份临时工单库各自重复导入。核查流程不修改钱包或分录，结案不等于核销。模拟银行记录、退款和真实订单不混合建单。
+
 ## 账本验收设计
 
 | 实验 | 实现与失败判据 |

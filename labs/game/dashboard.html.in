@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GateLens · 关卡留存实验</title>
+<style>
+  :root { --ink:#172d31; --muted:#52696e; --line:#d4e1df; --teal:#007969; --brick:#af4328; }
+  * { box-sizing:border-box; }
+  body { margin:0; color:var(--ink); font:15px/1.55 system-ui,sans-serif; font-variant-numeric:tabular-nums; }
+  main, header { width:min(1040px,92%); margin:auto; }
+  header, .pair, .controls, .filters { display:flex; align-items:center; flex-wrap:wrap; gap:12px; justify-content:space-between; }
+  header { border-bottom:1px solid var(--line); padding:17px 0; color:var(--muted); font-size:14px; }
+  header strong { display:flex; align-items:center; gap:10px; font-size:20px; color:var(--ink); }
+  .logo { width:24px; height:24px; border:6px solid var(--teal); border-bottom:none; border-radius:16px 16px 0 0; }
+  h1 { font-size:24px; margin:0; }
+  h2 { font-size:17px; margin:0; }
+  .controls { margin:26px 0 18px; }
+  .filters { gap:16px; }
+  [role=group] { display:flex; background:#eef4f3; padding:3px; border-radius:6px; }
+  button { font:inherit; font-weight:600; font-size:14px; border:none; padding:9px 14px; background:transparent; color:var(--muted); cursor:pointer; border-radius:4px; }
+  button:hover { background:#d9eae7; }
+  button[aria-pressed=true] { color:white; background:var(--teal); }
+  button:focus-visible { outline:3px solid #d1782e; outline-offset:2px; }
+  .overview { display:grid; grid-template-columns: 2fr 3fr; padding:22px 0; border-block:1px solid var(--line); gap:32px; }
+  .overview > div:first-child { border-right:1px solid var(--line); padding-right:16px; }
+  #delta { font-size:40px; line-height:1.5; font-weight:700; color:var(--teal); }
+  .muted, small, footer, #interval { font-size:14px; color:var(--muted); }
+  .arm + .arm { margin-top:12px; }
+  .arm b { font-size:19px; }
+  .bar { height:9px; margin:6px 0; background:#edf2f2; border-radius:2px; }
+  .bar i { display:block; height:100%; background:#3f689f; border-radius:2px; }
+  .arm + .arm i { background:var(--teal); }
+  #caution { border-left:4px solid var(--teal); background:#eaf6f2; padding:12px 15px; margin:16px 0 26px; }
+  #caution.filtered { color:#773313; background:#fff2e6; border-color:#d26935; }
+  .row { display:grid; grid-template-columns: 90px 100px 1fr 94px 150px; align-items:center; text-align:right; gap:12px; padding:13px 12px; border-bottom:1px solid var(--line); }
+  .row > :first-child { text-align:left; }
+  .row.active { box-shadow:inset 3px 0 var(--teal); background:#eef8f5; }
+  .track { position:relative; height:20px; background:linear-gradient(to right,transparent calc(50% - 1px),#677b80 50%,transparent calc(50% + 1px)); }
+  .whisker { position:absolute; top:9px; height:3px; background:var(--muted); }
+  .point { position:absolute; top:5px; width:11px; height:11px; border-radius:50%; background:var(--teal); transform:translateX(-50%); }
+  .active .point { background:var(--brick); }
+  .axis { display:flex; justify-content:space-between; font-size:12px; }
+  footer { margin:24px 0; }
+  details { margin:18px 0; padding:12px 0; border-block:1px solid var(--line); }
+  summary { cursor:pointer; font-weight:600; color:var(--ink); }
+  a { color:var(--teal); }
+  @media (max-width:760px) {
+    .overview { grid-template-columns:1fr; gap:14px; padding:14px 0; }
+    .overview > div:first-child { border:0; padding:0; }
+    .row { grid-template-columns:1fr 1fr 1fr 1.7fr; gap:4px; padding:10px 6px; font-size:13px; }
+    .track, .axis { grid-area:2/1/3/-1; }
+    .filters { gap:6px; width:100%; }
+    button { padding:10px 8px; font-size:13px; }
+    header { font-size:12px; gap:5px; }
+    .controls { margin:16px 0; }
+    #delta { font-size:34px; }
+    .pair { gap:5px; }
+    small, .muted, #interval { font-size:13px; }
+  }
+</style>
+<header><strong><span class="logo"></span>GateLens</strong><span>Cookie Cats · A/B 实验</span></header>
+<main>
+  <div class="controls">
+    <h1>关卡留存对比</h1>
+    <div class="filters">
+      <div role="group" aria-label="留存日" id="days">
+        <button value="d1">D1</button><button value="d7">D7</button>
+      </div>
+      <div role="group" aria-label="最低游戏局数" id="rounds">
+        <button value="0">全体</button><button value="1">≥1 局</button><button value="30">≥30 局</button><button value="40">≥40 局</button>
+      </div>
+    </div>
+  </div>
+  <section aria-live="polite">
+    <div class="overview">
+      <div>
+        <h2 id="metric"></h2>
+        <span id="delta"></span> 个百分点
+        <div id="interval"></div>
+        <div id="baseline" class="muted"></div>
+      </div>
+      <div id="arms"></div>
+    </div>
+    <p id="caution"></p>
+  </section>
+  <div class="pair"><h2>分母敏感性</h2><small>差值与 95% 区间 · 单位：百分点</small></div>
+  <div class="row muted"><span>局数</span><span>玩家数</span><div class="axis"></div><span>差值</span><span>95% 区间</span></div>
+  <div id="plot"></div>
+  <footer>
+    <p>差值 = Gate 40 − Gate 30。局数是累计游戏次数，不代表到达关卡。D7 不要求 D1 留存。区间采用独立比例差 Wald 近似，未校正多重比较。</p>
+    <details><summary>数据核验与 Doris 单节点实测</summary>
+      <p>本页基于 Bitmap 与 SQLite 一致的聚合计数。历史实验另用 90,189 名玩家在 Doris 4.1.5 对照 40 项计数，重复写入聚合后差异为 0。四连接下明细与 Bitmap 的 P95 分别为 73.271 和 55.728 ms，各 80 次计时，不含预聚合成本。</p>
+      <a href="https://github.com/Vyuankl/data-engineering-portfolio/actions/runs/49808565039">历史验证 #49808565039</a>
+    </details>
+  </footer>
+</main>
+<script>
+  const rows = @@ROWS@@;
+  const select = selector => document.querySelector(selector);
+  const signed = value => (value > 0 ? '+' : '') + value.toFixed(2);
+  const interval = result => result ? `[${result.wald95_pp.map(signed).join(', ')}]` : '不可估计';
+  const number = value => value.toLocaleString('zh-CN');
+  let day = 'd7', threshold = '0';
+
+  function render() {
+    for (const button of document.querySelectorAll('button')) {
+      button.setAttribute('aria-pressed', button.value === day || button.value === threshold);
+    }
+    const {counts} = rows[threshold];
+    const result = rows[threshold][day];
+    select('#metric').textContent = `${day.toUpperCase()} 留存差 · Gate 40 − Gate 30`;
+    select('#delta').textContent = result ? signed(result.delta_pp) : '暂无';
+    select('#interval').textContent = `95% 区间 ${interval(result)}`;
+    select('#baseline').textContent = `原分组差值 ${signed(rows['0'][day].delta_pp)} 个百分点`;
+    select('#arms').innerHTML = [30, 40].map(gate => {
+      const group = counts[`gate_${gate}`];
+      const rate = group.players ? 100 * group[day] / group.players : null;
+      return `<div class="arm"><div class="pair"><strong>Gate ${gate}</strong>
+        <small>留存 ${number(group[day])} / ${number(group.players)} 人</small>
+        <b>${rate === null ? '空组' : rate.toFixed(2) + '%'}</b></div>
+        <div class="bar"><i style="width:${rate ?? 0}%"></i></div></div>`;
+    }).join('');
+    const filtered = threshold !== '0';
+    select('#caution').classList.toggle('filtered', filtered);
+    select('#caution').textContent = filtered ? '仅描述筛选后的人群。局数可能受分组影响，不能把这项差值解释为关卡调整的效果。' :
+      `原分组比较。95% 区间${result.wald95_pp[0] <= 0 && result.wald95_pp[1] >= 0 ? '包含' : '不包含'}零；缺少随机分配日志，不能仅凭此结果决定上线。`;
+
+    const bound = Math.max(1, Math.ceil(Math.max(...Object.values(rows).flatMap(row => row[day]?.wald95_pp.map(Math.abs) ?? []))));
+    const position = value => 50 + 50 * value / bound;
+    select('.axis').innerHTML = `<span>−${bound}</span><span>0</span><span>+${bound}</span>`;
+    select('#plot').innerHTML = Object.entries(rows).map(([minimum, row]) => {
+      const data = row[day];
+      const total = row.counts.gate_30.players + row.counts.gate_40.players;
+      const [left, right] = data?.wald95_pp.map(position) ?? [];
+      return `<div class="row ${minimum === threshold ? 'active' : ''}">
+        <strong>${minimum === '0' ? '全体' : '≥' + minimum}</strong><span>${number(total)}</span>
+        <div class="track" aria-hidden="true">${data ? `<i class="whisker" style="left:${left}%;width:${right - left}%"></i>
+          <i class="point" style="left:${position(data.delta_pp)}%"></i>` : ''}</div>
+        <b>${data ? signed(data.delta_pp) : '暂无'}</b><span>${interval(data)}</span></div>`;
+    }).join('');
+  }
+  for (const button of document.querySelectorAll('button')) {
+    button.onclick = () => {
+      if (button.parentNode.id === 'days') day = button.value;
+      else threshold = button.value;
+      render();
+    };
+  }
+  render();
+</script>
+</html>

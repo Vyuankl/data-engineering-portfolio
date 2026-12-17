@@ -12,8 +12,10 @@ import subprocess
 import tempfile
 import time
 import zipfile
+from contextlib import closing
 from pathlib import Path
 
+import cases
 from reference import compute
 
 
@@ -142,12 +144,19 @@ def experiment(archive, jdbc, folder, spring=False):
                 'top10_abs_cents', (SELECT coalesce(sum(magnitude),0) FROM
                     (SELECT magnitude FROM gaps ORDER BY magnitude DESC LIMIT 10) largest)) FROM bands
         '''))
+        exceptions = []
         with zipfile.ZipFile(archive) as source:
-            expected = compute(source)
+            expected = compute(source, exceptions)
         for key, value in expected.items():
             if report[key] != value:
                 raise RuntimeError(f'SQL/reference mismatch: {key}: {report[key]} != {value}')
         mark('reconcile_and_compare')
+        evidence = json.loads(sql('''SELECT coalesce(json_agg(json_build_array(order_id,issue,paid,due)), '[]')
+                                     FROM recon WHERE issue <> 'matched' '''))
+        with closing(cases.connect(folder / 'cases.db')) as database:
+            report['tickets'] = cases.verify_recon(database, evidence, exceptions, report['sources'])
+        print('Review queue:', report['tickets'], flush=True)
+        mark('ticket_replay')
         env['LAB_SNAPSHOT'] = report['sources']['olist_order_payments_dataset.csv']['sha256']
         report['injection'] = replay('inject')
         if not report['injection'].endswith('injected P1003' if spring else 'rolled back to 5000'):

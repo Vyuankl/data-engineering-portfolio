@@ -39,7 +39,7 @@ def gap_profile(deltas):
     return dict(bands=bands, top10_abs_cents=sum(largest))
 
 
-def compute(archive):
+def compute(archive, exceptions=None):
     sources = {}
 
     def rows(stem):
@@ -67,17 +67,20 @@ def compute(archive):
     gaps = defaultdict(Counter)
     for key in paid.keys() | due.keys():
         if key not in status:
-            issues['no_header'] += 1
+            issue = 'no_header'
         elif key not in paid:
-            issues['items_only'] += 1
+            issue = 'items_only'
         elif key not in due:
-            issues['payments_only'] += 1
+            issue = 'payments_only'
         elif paid[key] != due[key]:
-            issues['amount_gap'] += 1
+            issue = 'amount_gap'
             gaps[status[key]]['abs_cents'] += abs(paid[key] - due[key])
             gaps[status[key]]['orders'] += 1
         else:
-            issues['matched'] += 1
+            issue = 'matched'
+        issues[issue] += 1
+        if exceptions is not None and issue != 'matched':
+            exceptions.append((key, issue, paid.get(key), due.get(key)))
     return dict(sources=sources, orders=dict(issues),
                 gap_profile=gap_profile(paid[key] - due[key] for key in paid if key in due and key in status),
                 gaps_by_status=[dict(status=key, **gaps[key]) for key in sorted(gaps)],
