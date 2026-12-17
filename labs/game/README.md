@@ -55,6 +55,16 @@ python3 -m venv /tmp/doris-env
 3. 按原快照重复执行两次聚合写入，每次核对 4 个阈值 × 2 组 × 5 个计数。交集统计 D1 且 D7，差集统计 D7 但非 D1。明细只导入一次，不能把结果解释为明细表可重复追加。位图并集也无法撤销错误标签。
 4. 明细和聚合表各测 1、4 个连接，每个连接先预热四次查询，再同步起跑，每人轮换阈值执行 20 次查询。输出每组 20 或 80 次的客户端中位数和最近秩 P95；每次都校验结果。含网络和结果读取，不含建连、建表或导入。只有一次单节点实验，不做集群吞吐承诺。
 
+## 冷启动与故障定位
+
+[失败作业 #49968171932](https://github.com/Vyuankl/data-engineering-portfolio/actions/runs/49968171932/job/154019685527)（`648a67c`，2026-12-17）：源数据比对通过，镜像已拉取，`CREATE TABLE events` 返回 1105。错误列出了一个后端，但其 HDD 与 SSD 计数映射均为空，连单副本也无法放置。失败时尚未执行 Stream Load；这次运行没有 Doris 查询延迟可供引用。日志没有说明磁盘信息缺失的底层原因。
+
+**启动条件。** [脚本](doris_lab.py) 等容器健康后，在建库建表前只读轮询 [SHOW BACKENDS](https://doris.apache.org/zh-CN/docs/4.x/sql-manual/sql-statements/cluster-management/instance-management/SHOW-BACKENDS/)。同一行要满足 `Alive=true`、`SystemDecommissioned=false`、总容量为正、可用容量超过 1 字节。[Doris 4.1.5 的容量计算](https://github.com/apache/doris/blob/4.1.5-release/fe/fe-core/src/main/java/org/apache/doris/system/Backend.java#L564-L584) 在没有在线磁盘时仍可能返回 1 字节可用容量。只判断可用容量大于零会误放行。
+
+**怎么排查。** 默认每 2 秒检查一次，轮询预算 60 秒，单次数据库调用另受连接和读取超时约束。超时查看最后一次返回的节点状态及容量；若卡在 `schema`，继续核查实际存储介质、标签和容量限制。轮询只针对这个单节点实验，不保证生产副本可调度。查询权限错误、DDL 错误、导入失败和计数不符都会直接报错，不重放明细写入。CI 失败摘要记录阶段和异常类型，完整异常看步骤日志。
+
+**怎么验收。** 在仓库根目录运行 `python3 -m unittest discover -s labs/game -p test_doris_recovery.py -v`，覆盖无节点、下线、容量占位、超时、并发预热报错与清理异常。它使用受控输入，不能代替容器实验。按上一节复跑真实数据，检查输出中的 `storage_polls`（含首次检查）、`loaded=90189`、`rollup_writes=2`、`baseline_cells=40` 和 `different_cells=0`；明细与 Bitmap 均应分别有 20、80 个计时样本。`storage_polls=1` 代表首次检查已就绪，不代表复现过等待。
+
 ## 分片后，为什么一个位置会同时属于两组？
 
 把同一份去重数据按玩家 ID 排序，切成连续区间。负对照中，各分片都从第 0 位编号，直接按位或。不同玩家占了同一个位置，甚至会让两个互斥组产生交集。这里的交集是错误的位序数，不能解释为真实跨组玩家。

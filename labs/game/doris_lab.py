@@ -4,11 +4,13 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import secrets
 import statistics
 import subprocess
+import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import closing, contextmanager
 from http.client import HTTPConnection
 from pathlib import Path
@@ -51,27 +53,83 @@ def check_load(result, size):
         raise ValueError(f'Stream Load rejected: {result}')
 
 
+@contextmanager
+def stage(name):
+    print(f'Doris: {name}', file=sys.stderr, flush=True)
+    try:
+        yield
+    except Exception as error:
+        message = f'Doris: {name} failed ({type(error).__name__})'
+        if os.getenv('GITHUB_ACTIONS') == 'true':
+            print(f'::error::{message}', file=sys.stderr, flush=True)
+        summary = os.getenv('GITHUB_STEP_SUMMARY')
+        if summary:
+            try:
+                with open(summary, 'a', encoding='utf-8') as output:
+                    print(message, file=output)
+            except OSError as failure:
+                print(f'Cannot append summary: {failure}', file=sys.stderr)
+        raise
+
+
 def docker(*args):
     return subprocess.check_output(['docker', *args], text=True).strip()
 
 
+def ready_ports(instance):
+    for attempt in range(90):
+        state = json.loads(docker('inspect', '--format', '{{json .State}}', instance))
+        if not state['Running']:
+            break
+        if state.get('Health', {}).get('Status') == 'healthy':
+            sql_port, load_port = [int(docker('port', instance, port).rsplit(':', 1)[1])
+                                   for port in ('9030/tcp', '8040/tcp')]
+            return sql_port, load_port, docker('inspect', '--format', '{{.Image}}', instance)
+        time.sleep(2)
+    raise RuntimeError('Doris did not become healthy: ' + docker('logs', '--tail', '35', instance))
+
+
 @contextmanager
 def container():
-    instance = docker('run', '-d', '-p', '127.0.0.1::9030', '-p', '127.0.0.1::8040', IMAGE)
+    with stage('container_start'):
+        instance = docker('run', '-d', '-p', '127.0.0.1::9030', '-p', '127.0.0.1::8040', IMAGE)
     try:
-        for attempt in range(90):
-            state = json.loads(docker('inspect', '--format', '{{json .State}}', instance))
-            if not state['Running']:
-                break
-            if state.get('Health', {}).get('Status') == 'healthy':
-                sql_port, load_port = [int(docker('port', instance, port).rsplit(':', 1)[1])
-                                       for port in ('9030/tcp', '8040/tcp')]
-                yield sql_port, load_port, docker('inspect', '--format', '{{.Image}}', instance)
-                return
-            time.sleep(2)
-        raise RuntimeError('Doris did not become healthy: ' + docker('logs', '--tail', '35', instance))
+        with stage('container_health'):
+            ports = ready_ports(instance)
+        yield ports
     finally:
-        docker('rm', '-fv', instance)
+        original = sys.exc_info()[1]
+        try:
+            with stage('container_cleanup'):
+                docker('rm', '-fv', instance)
+        except Exception as cleanup:
+            if original is None:
+                raise
+            print(f'Cleanup also failed: {cleanup}', file=sys.stderr)
+
+
+def wait_for_storage(cursor, timeout=60):
+    deadline = time.monotonic() + timeout
+    polls = 0
+    while True:
+        polls += 1
+        cursor.execute('SHOW BACKENDS')
+        columns = [field[0].lower() for field in cursor.description]
+        last = []
+        for row in cursor.fetchall():
+            backend = dict(zip(columns, row, strict=True))
+            alive = str(backend['alive']).lower()
+            retiring = str(backend['systemdecommissioned']).lower()
+            total = str(backend['totalcapacity']).split()
+            available = str(backend['availcapacity']).split()
+            last.append((alive, retiring, backend['totalcapacity'], backend['availcapacity']))
+            if (alive == 'true' and retiring == 'false' and float(total[0]) > 0
+                    and float(available[0]) > (1 if available[1:] in ([], ['B']) else 0)):
+                return polls
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError(f'No live Doris storage after {polls} checks (alive, retiring, total, free): {last}')
+        time.sleep(min(2, remaining))
 
 
 def stream_load(port, players):
@@ -114,26 +172,34 @@ def concurrent_queries(connect, expected, query, workers):
             return samples
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        samples = sorted(value for group in pool.map(worker, range(workers)) for value in group)
+        futures = [pool.submit(worker, index) for index in range(workers)]
+        try:
+            samples = sorted(value for future in as_completed(futures) for value in future.result())
+        except Exception:
+            barrier.abort()
+            raise
     return dict(clients=workers, queries=len(samples), median_ms=round(statistics.median(samples), 3),
                 p95_ms=round(samples[math.ceil(0.95 * len(samples)) - 1], 3))
 
 
 def experiment(source):
-    import pymysql
+    with stage('input'):
+        import pymysql
 
-    baseline = json.loads(Path(__file__).with_name('run.json').read_text())
-    if hashlib.sha256(source.read_bytes()).hexdigest() != baseline['sha256']:
-        raise ValueError('expected the pinned Cookie Cats input')
-    with source.open(encoding='utf-8-sig', newline='') as stream:
-        players, _ = load(stream)
+        baseline = json.loads(Path(__file__).with_name('run.json').read_text())
+        if hashlib.sha256(source.read_bytes()).hexdigest() != baseline['sha256']:
+            raise ValueError('expected the pinned Cookie Cats input')
+        with source.open(encoding='utf-8-sig', newline='') as stream:
+            players, _ = load(stream)
     expected = baseline['descriptive_only_min_rounds']
     with container() as (port, load_port, image_id):
         def connect(database='gatelens'):
             return pymysql.connect(host='127.0.0.1', port=port, user='root', database=database,
                                    autocommit=True, connect_timeout=10, read_timeout=90)
 
-        with connect(None) as database, database.cursor() as cursor:
+        with stage('storage_ready'), connect(None) as database, database.cursor() as cursor:
+            storage_polls = wait_for_storage(cursor)
+        with stage('schema'), connect(None) as database, database.cursor() as cursor:
             cursor.execute('CREATE DATABASE gatelens')
             cursor.execute('USE gatelens')
             cursor.execute('''CREATE TABLE events (uid BIGINT NOT NULL, arm VARCHAR(10) NOT NULL,
@@ -143,15 +209,21 @@ def experiment(source):
                 players BITMAP BITMAP_UNION, d1 BITMAP BITMAP_UNION, d7 BITMAP BITMAP_UNION)
                 AGGREGATE KEY(arm,floor_rounds) DISTRIBUTED BY HASH(arm) BUCKETS 2
                 PROPERTIES ("replication_num"="1")''')
+        with stage('stream_load'):
             loaded = stream_load(load_port, players)
+        with stage('detail'), connect() as database, database.cursor() as cursor:
             check_queries(cursor, expected, DETAIL)
-            for attempt in range(2):
+        for attempt in range(2):
+            with stage(f'rollup_{attempt + 1}'), connect() as database, database.cursor() as cursor:
                 cursor.execute(ROLLUP)
                 check_queries(cursor, expected, BITMAP)
         report = dict(image=IMAGE, image_id=image_id, loaded=loaded, sha256=baseline['sha256'],
-                      rollup_writes=2, baseline_cells=40, different_cells=0)
+                      storage_polls=storage_polls, rollup_writes=2, baseline_cells=40, different_cells=0)
         for name, query in [('detail', DETAIL), ('bitmap', BITMAP)]:
-            report[name] = [concurrent_queries(connect, expected, query, workers) for workers in (1, 4)]
+            report[name] = []
+            for workers in (1, 4):
+                with stage(f'{name}_{workers}_clients'):
+                    report[name].append(concurrent_queries(connect, expected, query, workers))
         return report
 
 
